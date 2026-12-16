@@ -229,6 +229,7 @@ public class ReportingService {
 						return accountCapabilityFlags.isCanViewAnalytics();
 
 					if (reportType.getReportTypeId() == ReportTypeId.COURSE_MCB_DOWNLOAD
+							|| reportType.getReportTypeId() == ReportTypeId.COURSE_BUILDING_HEALTHY_SLEEP_DOWNLOAD
 							|| reportType.getReportTypeId() == ReportTypeId.COURSE_PARENTING_TEENS_WRAP_UP
 							|| reportType.getReportTypeId() == ReportTypeId.COURSE_UNDERSTANDING_TRAUMA_WRAP_UP
 							|| reportType.getReportTypeId() == ReportTypeId.COURSE_BUILDING_HEALTHY_SLEEP_WRAP_UP)
@@ -3225,6 +3226,426 @@ public class ReportingService {
 			throw new UncheckedIOException(e);
 		}
 	}
+
+	private static final String BUILDING_HEALTHY_SLEEP_COURSE_REPORTING_KEY = "bb_sleep";
+
+	private static final List<String> BUILDING_HEALTHY_SLEEP_DOWNLOAD_SHARED_HEADERS = List.of(
+			"recordID",
+			"email",
+			"bb_email_entered_date",
+			"bb_email_verified_date",
+			"bb_zipcode",
+			"bb_referrer",
+			"bb_onboarding_1",
+			"bb_onboarding_2",
+			"bb_onboarding_2a",
+			"bb_onboarding_2b",
+			"bb_onboarding_3",
+			"bb_onboarding_4",
+			"bb_onboarding_5",
+			"bb_onboarding_6",
+			"bb_onboarding_7",
+			"bb_onboarding_8",
+			"bb_onboarding_reasons",
+			"bb_onboarding_reasonsopen",
+			"bb_n_sitevisit",
+			"bb_tot_time",
+			"bb_sleep_complete",
+			"bb_sleep_time",
+			"bb_sleep_visit",
+			"bb_trauma_complete",
+			"bb_trauma_time",
+			"bb_trauma_visit",
+			"bb_teens_complete",
+			"bb_teens_time",
+			"bb_teens_visit",
+			"bb_mcb_complete",
+			"bb_mcb_time",
+			"bb_mcb_visit"
+	);
+
+	private static final List<String> BUILDING_HEALTHY_SLEEP_DOWNLOAD_UNIT_HEADERS = List.of(
+			"bb_welcome_to_the_building_healthy_sleep_program_video_complete",
+			"bb_welcome_to_the_building_healthy_sleep_program_video_time",
+			"bb_welcome_to_the_building_healthy_sleep_program_video_visit",
+			"bb_why_kids_cant_sleep_video_complete",
+			"bb_why_kids_cant_sleep_video_time",
+			"bb_why_kids_cant_sleep_video_visit",
+			"bb_assessing_your_childs_sleep_quiz_complete",
+			"bb_assessing_your_childs_sleep_quiz_time",
+			"bb_assessing_your_childs_sleep_quiz_visit",
+			"bb_how_much_should_my_child_sleep_infographic_complete",
+			"bb_how_much_should_my_child_sleep_infographic_time",
+			"bb_how_much_should_my_child_sleep_infographic_visit",
+			"bb_creating_new_sleep_habits_video_complete",
+			"bb_creating_new_sleep_habits_video_time",
+			"bb_creating_new_sleep_habits_video_visit",
+			"bb_sleep_behavior_checklist_infographic_complete",
+			"bb_sleep_behavior_checklist_infographic_time",
+			"bb_sleep_behavior_checklist_infographic_visit",
+			"bb_creating_a_sleep_diary_optional_infographic_complete",
+			"bb_creating_a_sleep_diary_optional_infographic_time",
+			"bb_creating_a_sleep_diary_optional_infographic_visit",
+			"bb_sleep_training_video_complete",
+			"bb_sleep_training_video_time",
+			"bb_sleep_training_video_visit",
+			"bb_teaching_your_child_to_sleep_on_their_own_video_complete",
+			"bb_teaching_your_child_to_sleep_on_their_own_video_time",
+			"bb_teaching_your_child_to_sleep_on_their_own_video_visit",
+			"bb_teaching_your_older_child_to_sleep_on_their_own_video_complete",
+			"bb_teaching_your_older_child_to_sleep_on_their_own_video_time",
+			"bb_teaching_your_older_child_to_sleep_on_their_own_video_visit",
+			"bb_handling_nighttime_wake_ups_video_complete",
+			"bb_handling_nighttime_wake_ups_video_time",
+			"bb_handling_nighttime_wake_ups_video_visit",
+			"bb_using_a_bedtime_pass_video_complete",
+			"bb_using_a_bedtime_pass_video_time",
+			"bb_using_a_bedtime_pass_video_visit",
+			"bb_bedtime_pass_worksheet_infographic_complete",
+			"bb_bedtime_pass_worksheet_infographic_time",
+			"bb_bedtime_pass_worksheet_infographic_visit",
+			"bb_creating_a_calming_bedtime_routine_video_complete",
+			"bb_creating_a_calming_bedtime_routine_video_time",
+			"bb_creating_a_calming_bedtime_routine_video_visit",
+			"bb_bedtime_routine_worksheet_infographic_complete",
+			"bb_bedtime_routine_worksheet_infographic_time",
+			"bb_bedtime_routine_worksheet_infographic_visit",
+			"bb_introduction_to_relaxation_exercises_video_complete",
+			"bb_introduction_to_relaxation_exercises_video_time",
+			"bb_introduction_to_relaxation_exercises_video_visit",
+			"bb_give_it_a_try_relaxation_exercises_video_complete",
+			"bb_give_it_a_try_relaxation_exercises_video_time",
+			"bb_give_it_a_try_relaxation_exercises_video_visit",
+			"bb_keep_learning_with_behavior_bridge_final_complete",
+			"bb_keep_learning_with_behavior_bridge_final_time",
+			"bb_keep_learning_with_behavior_bridge_final_visit",
+			"bb_wrap_up_quiz_complete",
+			"bb_wrap_up_quiz_time",
+			"bb_wrap_up_quiz_visit",
+			"bb_course_handouts_things_to_share_complete",
+			"bb_course_handouts_things_to_share_time",
+			"bb_course_handouts_things_to_share_visit",
+			"bb_additional_resources_things_to_share_complete",
+			"bb_additional_resources_things_to_share_time",
+			"bb_additional_resources_things_to_share_visit"
+	);
+
+	private static final List<String> BUILDING_HEALTHY_SLEEP_DOWNLOAD_WRAP_UP_HEADERS = List.of(
+			"bb_sleep_postcourse_needs",
+			"bb_sleep_postcourse_match",
+			"bb_sleep_postcourse_confidence",
+			"bb_sleep_postcourse_apply",
+			"bb_sleep_postcourse_navigate",
+			"bb_sleep_postcourse_likes",
+			"bb_sleep_postcourse_likesopen",
+			"bb_sleep_postcourse_goal",
+			"bb_sleep_postcourse_recommend"
+	);
+
+	public void runBuildingHealthySleepDownloadReportCsv(@Nonnull InstitutionId institutionId,
+																											 @Nonnull LocalDateTime startDateTime,
+																											 @Nonnull LocalDateTime endDateTime,
+																											 @Nonnull ZoneId reportTimeZone,
+																											 @Nonnull Locale reportLocale,
+																											 @Nonnull Writer writer) {
+		Database database = getDatabase();
+		boolean hasSleepCourse = database.queryForObject("""
+				SELECT EXISTS (
+					SELECT 1
+					FROM institution_course ic
+					JOIN course c ON c.course_id = ic.course_id
+					WHERE ic.institution_id = ? AND c.reporting_key = ?
+				)
+				""", Boolean.class, institutionId, BUILDING_HEALTHY_SLEEP_COURSE_REPORTING_KEY).orElse(false);
+
+		List<String> headers = new ArrayList<>(BUILDING_HEALTHY_SLEEP_DOWNLOAD_SHARED_HEADERS);
+		if (hasSleepCourse)
+			headers.addAll(BUILDING_HEALTHY_SLEEP_DOWNLOAD_UNIT_HEADERS);
+		headers.addAll(BUILDING_HEALTHY_SLEEP_DOWNLOAD_WRAP_UP_HEADERS);
+
+		ZoneId timeZone = getInstitutionService().findInstitutionById(institutionId).orElseThrow().getTimeZone();
+		if (timeZone == null)
+			timeZone = reportTimeZone;
+
+		DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy", reportLocale).withZone(timeZone);
+		List<String> records = hasSleepCourse
+				? database.queryForList(BUILDING_HEALTHY_SLEEP_DOWNLOAD_SQL, String.class, institutionId, startDateTime.atZone(timeZone).toInstant(),
+						endDateTime.atZone(timeZone).toInstant(), BUILDING_HEALTHY_SLEEP_COURSE_REPORTING_KEY, RoleId.PATIENT)
+				: List.of();
+
+		try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headers.toArray(new String[0])))) {
+			for (String record : records) {
+				BuildingHealthySleepDownloadRow row = GSON.fromJson(record, BuildingHealthySleepDownloadRow.class);
+				Map<String, String> values = buildingHealthySleepDownloadValues(row, dateFormatter);
+				printer.printRecord(headers.stream()
+						.map(header -> values.getOrDefault(header, defaultBuildingHealthySleepDownloadValue(header)))
+						.toList());
+			}
+
+			printer.flush();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private Map<String, String> buildingHealthySleepDownloadValues(BuildingHealthySleepDownloadRow row, DateTimeFormatter dateFormatter) {
+		Map<String, String> values = new HashMap<>();
+
+		row.answers.forEach((key, answer) -> values.put(key, key.startsWith("bb_onboarding_")
+				? formatCourseMcbDownloadScreeningValue(key, answer)
+				: answer.trim()));
+
+		values.put("recordID", row.recordId);
+		values.put("email", row.email == null ? "" : row.email);
+		values.put("bb_email_entered_date", formatBuildingHealthySleepDownloadDate(row.emailEnteredAt, dateFormatter));
+		values.put("bb_email_verified_date", formatBuildingHealthySleepDownloadDate(row.emailVerifiedAt, dateFormatter));
+		values.put("bb_zipcode", row.zipCode == null ? "" : row.zipCode);
+		values.put("bb_referrer", row.referrer == null ? "" : row.referrer);
+		values.put("bb_n_sitevisit", Long.toString(row.siteVisits));
+		values.put("bb_tot_time", formatBuildingHealthySleepDownloadDuration(row.siteSeconds));
+
+		row.metrics.forEach((key, metric) -> {
+			values.put(key + "_complete", Integer.toString(metric.completed));
+			values.put(key + "_time", formatBuildingHealthySleepDownloadDuration(metric.seconds));
+			values.put(key + "_visit", Long.toString(metric.visits));
+		});
+
+		return values;
+	}
+
+	private static String defaultBuildingHealthySleepDownloadValue(String header) {
+		if (header.endsWith("_time"))
+			return "000:00:00";
+		if (header.endsWith("_complete") || header.endsWith("_visit"))
+			return "0";
+		return "";
+	}
+
+	private static String formatBuildingHealthySleepDownloadDate(String timestamp, DateTimeFormatter dateFormatter) {
+		return timestamp == null ? "" : dateFormatter.format(Instant.parse(timestamp));
+	}
+
+	private static String formatBuildingHealthySleepDownloadDuration(double seconds) {
+		long rounded = Math.max(0, Math.round(seconds));
+		return String.format(Locale.ROOT, "%03d:%02d:%02d", rounded / 3600, rounded / 60 % 60, rounded % 60);
+	}
+
+	private static final class BuildingHealthySleepDownloadRow {
+		private String recordId;
+		private String email;
+		private String emailEnteredAt;
+		private String emailVerifiedAt;
+		private String zipCode;
+		private String referrer;
+		private long siteVisits;
+		private double siteSeconds;
+		private Map<String, String> answers;
+		private Map<String, BuildingHealthySleepDownloadMetrics> metrics;
+	}
+
+	private static final class BuildingHealthySleepDownloadMetrics {
+		private int completed;
+		private double seconds;
+		private long visits;
+	}
+
+	private static final String BUILDING_HEALTHY_SLEEP_DOWNLOAD_SQL = """
+			WITH report_window AS (
+				SELECT ?::TEXT AS institution_id, ?::TIMESTAMPTZ AS start_at, ?::TIMESTAMPTZ AS end_at,
+					?::TEXT AS sleep_reporting_key
+			),
+			report_courses AS (
+				SELECT c.course_id, c.reporting_key
+				FROM report_window rw
+				JOIN institution_course ic ON ic.institution_id = rw.institution_id
+				JOIN course c ON c.course_id = ic.course_id
+				WHERE c.reporting_key IN (rw.sleep_reporting_key, 'bb_trauma', 'bb_teens', 'bb_mcb')
+			),
+			report_accounts AS (
+				SELECT a.account_id, a.institution_id, a.created, a.email_address, a.metadata
+				FROM report_window rw
+				JOIN account a ON a.institution_id = rw.institution_id
+				WHERE a.created BETWEEN rw.start_at AND rw.end_at
+					AND a.role_id = ?
+					AND a.test_account = FALSE
+			),
+			report_units AS (
+				SELECT cu.course_unit_id, cu.course_unit_type_id, c.reporting_key AS course_key,
+					CASE WHEN c.reporting_key = rw.sleep_reporting_key THEN NULLIF(BTRIM(cu.reporting_key), '') END AS unit_key
+				FROM report_courses c
+				JOIN course_module cm ON cm.course_id = c.course_id
+				JOIN course_unit cu ON cu.course_module_id = cm.course_module_id
+				CROSS JOIN report_window rw
+			),
+			report_sessions AS (
+				SELECT cs.course_session_id, a.account_id, c.reporting_key AS course_key,
+					cs.course_session_status_id, cs.completed_at
+				FROM report_accounts a
+				JOIN course_session cs ON cs.account_id = a.account_id
+				JOIN report_courses c ON c.course_id = cs.course_id
+				CROSS JOIN report_window rw
+				WHERE cs.created <= rw.end_at
+			),
+			account_dwell AS MATERIALIZED (
+				SELECT a.account_id, mv.session_id, mv.dwell_time_seconds, mv.page_view_type, mv.course_unit_id
+				FROM report_accounts a
+				JOIN mv_analytics_dwell_time mv
+					ON mv.institution_id = a.institution_id AND mv.account_id = a.account_id
+				CROSS JOIN report_window rw
+				WHERE mv.page_viewed_at BETWEEN a.created AND rw.end_at
+			),
+			site_metrics AS (
+				SELECT account_id, COUNT(DISTINCT session_id) AS visits, SUM(dwell_time_seconds) AS seconds
+				FROM account_dwell
+				GROUP BY account_id
+			),
+			email_metrics AS (
+				SELECT a.account_id, MIN(ai.created) AS entered_at, MIN(claimed.last_updated) AS verified_at
+				FROM report_accounts a
+				CROSS JOIN report_window rw
+				JOIN account_invite ai
+					ON ai.institution_id = a.institution_id AND LOWER(ai.email_address) = LOWER(a.email_address)
+					AND ai.created <= rw.end_at
+				LEFT JOIN account_invite claimed
+					ON claimed.institution_id = ai.institution_id AND LOWER(claimed.email_address) = LOWER(ai.email_address)
+					AND claimed.claimed = TRUE AND claimed.last_updated <= rw.end_at
+				GROUP BY a.account_id
+			),
+			unit_engagement AS (
+				SELECT d.account_id, u.course_key, u.unit_key,
+					SUM(CASE WHEN u.course_unit_type_id <> 'VIDEO' THEN d.dwell_time_seconds ELSE 0 END)::DOUBLE PRECISION AS seconds,
+					COUNT(*) AS visits
+				FROM account_dwell d
+				JOIN report_units u ON u.course_unit_id = d.course_unit_id
+				WHERE d.page_view_type = 'PAGE_VIEW_COURSE_UNIT'
+				GROUP BY d.account_id, u.course_key, u.unit_key
+				UNION ALL
+				SELECT a.account_id, u.course_key, u.unit_key,
+					COALESCE(SUM(vr.cumulative_watched_seconds), 0)::DOUBLE PRECISION AS seconds, 0::BIGINT AS visits
+				FROM report_accounts a
+				JOIN mv_analytics_course_unit_video_rollup vr
+					ON vr.account_id = a.account_id AND vr.institution_id = a.institution_id
+				JOIN report_units u ON u.course_unit_id = vr.course_unit_id
+				CROSS JOIN report_window rw
+				WHERE u.course_unit_type_id = 'VIDEO' AND vr.first_event_at BETWEEN a.created AND rw.end_at
+				GROUP BY a.account_id, u.course_key, u.unit_key
+			),
+			content_metric_rows AS (
+				SELECT account_id, unit_key AS reporting_key, 0 AS completed, seconds, visits
+				FROM unit_engagement
+				WHERE unit_key IS NOT NULL
+				UNION ALL
+				SELECT account_id, course_key, 0, SUM(seconds), SUM(visits)
+				FROM unit_engagement
+				GROUP BY account_id, course_key
+				UNION ALL
+				SELECT DISTINCT s.account_id, u.unit_key, 1, 0, 0
+				FROM report_sessions s
+				CROSS JOIN report_window rw
+				JOIN course_session_unit su ON su.course_session_id = s.course_session_id
+				JOIN report_units u ON u.course_unit_id = su.course_unit_id AND u.course_key = s.course_key
+				WHERE u.unit_key IS NOT NULL AND su.course_session_unit_status_id = 'COMPLETED'
+					AND su.completed_at <= rw.end_at
+				UNION ALL
+				SELECT DISTINCT s.account_id, s.course_key, 1, 0, 0
+				FROM report_sessions s
+				CROSS JOIN report_window rw
+				WHERE s.course_session_status_id = 'COMPLETED' AND s.completed_at <= rw.end_at
+			),
+			content_metrics AS (
+				SELECT account_id, JSONB_OBJECT_AGG(reporting_key,
+					JSONB_BUILD_OBJECT('completed', completed, 'seconds', seconds, 'visits', visits)) AS metrics
+				FROM (
+					SELECT account_id, reporting_key, MAX(completed) AS completed, SUM(seconds) AS seconds, SUM(visits) AS visits
+					FROM content_metric_rows
+					GROUP BY account_id, reporting_key
+				) sums
+				GROUP BY account_id
+			),
+			screening_answers AS (
+				SELECT a.account_id, answer.reporting_key, sq_answer.screening_session_answered_screening_question_id AS answer_id,
+					COALESCE(MAX(sa.created), MAX(ss.created)) AS answered_at,
+					STRING_AGG(answer.reporting_value, ',' ORDER BY sa.answer_order) AS reporting_value
+				FROM report_accounts a
+				JOIN screening_session ss ON ss.target_account_id = a.account_id
+				JOIN v_screening_session_screening sss ON sss.screening_session_id = ss.screening_session_id
+				JOIN v_screening_session_answered_screening_question sq_answer
+					ON sq_answer.screening_session_screening_id = sss.screening_session_screening_id
+				JOIN screening_question sq ON sq.screening_question_id = sq_answer.screening_question_id
+				JOIN v_screening_answer sa
+					ON sa.screening_session_answered_screening_question_id = sq_answer.screening_session_answered_screening_question_id
+				LEFT JOIN screening_answer_option sao ON sao.screening_answer_option_id = sa.screening_answer_option_id
+				CROSS JOIN report_window rw
+				CROSS JOIN LATERAL (
+					VALUES (
+						NULLIF(REGEXP_REPLACE(sq.metadata->'reporting'->>'key', '\\s+', '', 'g'), ''),
+						CASE WHEN NULLIF(sq.metadata->'reporting'->>'openTextKey', '') IS NOT NULL AND sao.freeform_supplement
+							THEN COALESCE(NULLIF(sao.answer_option_text, ''), sao.display_order::TEXT, sao.score::TEXT)
+							ELSE COALESCE(NULLIF(sa.text, ''), NULLIF(sao.answer_option_text, ''), sao.display_order::TEXT, sao.score::TEXT)
+						END
+					), (
+						NULLIF(REGEXP_REPLACE(sq.metadata->'reporting'->>'openTextKey', '\\s+', '', 'g'), ''),
+						CASE WHEN sao.freeform_supplement THEN NULLIF(sa.text, '') END
+					)
+				) AS answer(reporting_key, reporting_value)
+				WHERE ss.created BETWEEN a.created AND rw.end_at
+					AND answer.reporting_value IS NOT NULL
+					AND (
+						STARTS_WITH(answer.reporting_key, 'bb_onboarding_')
+						OR (
+							STARTS_WITH(answer.reporting_key, 'bb_sleep_postcourse_')
+							AND sa.created <= rw.end_at
+							AND EXISTS (
+								SELECT 1
+								FROM report_sessions s
+								WHERE s.course_session_id = ss.course_session_id
+									AND s.account_id = a.account_id AND s.course_key = rw.sleep_reporting_key
+							)
+						)
+					)
+				GROUP BY a.account_id, answer.reporting_key, sq_answer.screening_session_answered_screening_question_id
+			),
+			account_answers AS (
+				SELECT account_id, JSONB_OBJECT_AGG(reporting_key, reporting_value) AS answers
+				FROM (
+					SELECT DISTINCT ON (account_id, reporting_key) account_id, reporting_key, reporting_value
+					FROM screening_answers
+					ORDER BY account_id, reporting_key, answered_at DESC, answer_id DESC
+				) latest
+				GROUP BY account_id
+			)
+			SELECT JSONB_BUILD_OBJECT(
+				'recordId', a.account_id,
+				'email', a.email_address,
+				'emailEnteredAt', em.entered_at,
+				'emailVerifiedAt', em.verified_at,
+				'zipCode', COALESCE(NULLIF(a.metadata->>'zipCode', ''), aa.answers->>'bb_onboarding_6'),
+				'referrer', ref.referrer,
+				'siteVisits', COALESCE(sm.visits, 0),
+				'siteSeconds', COALESCE(sm.seconds, 0),
+				'answers', COALESCE(aa.answers, '{}'::JSONB),
+				'metrics', COALESCE(cm.metrics, '{}'::JSONB)
+			)::TEXT
+			FROM report_accounts a
+			CROSS JOIN report_window rw
+			LEFT JOIN site_metrics sm ON sm.account_id = a.account_id
+			LEFT JOIN email_metrics em ON em.account_id = a.account_id
+			LEFT JOIN account_answers aa ON aa.account_id = a.account_id
+			LEFT JOIN content_metrics cm ON cm.account_id = a.account_id
+			LEFT JOIN LATERAL (
+				SELECT COALESCE(
+					NULLIF(LOWER(SPLIT_PART(REGEXP_REPLACE(COALESCE(e.data->>'referringUrl', ''), '^https?://', ''), '/', 1)), ''),
+					NULLIF(LOWER(e.referring_campaign), '')
+				) AS referrer
+				FROM analytics_native_event e
+				WHERE e.institution_id = a.institution_id AND e.account_id = a.account_id
+					AND e.timestamp BETWEEN a.created AND rw.end_at
+					AND (NULLIF(e.data->>'referringUrl', '') IS NOT NULL OR NULLIF(e.referring_campaign, '') IS NOT NULL)
+				ORDER BY e.timestamp
+				LIMIT 1
+			) ref ON TRUE
+			ORDER BY a.created, a.account_id
+			""";
 
 	public void runAccountOnboardingCompleteV2ReportCsv(@Nonnull InstitutionId institutionId,
 																											@Nonnull LocalDateTime startDateTime,
