@@ -1518,6 +1518,49 @@ public class ReportingService {
 		}
 	}
 
+	// The BB cutover enables the column and the wider cohort together, after backfilling account metadata.
+	private static final class AccountReportColumns {
+		private final boolean includeAccountType;
+
+		AccountReportColumns(Institution institution) {
+			this.includeAccountType = Boolean.TRUE.equals(institution.getMetadataAsMap().get("behaviorBridgeAccountTypesEnabled"));
+		}
+
+		boolean includeAdminsAndTestAccounts() {
+			return includeAccountType;
+		}
+
+		CSVFormat format(List<String> headers) {
+			List<String> columns = new ArrayList<>(headers);
+			if (includeAccountType)
+				columns.add("account_type");
+			return CSVFormat.DEFAULT.withHeader(columns.toArray(new String[0]));
+		}
+
+		void printRecord(CSVPrinter printer, List<String> values, @Nullable String accountType) throws IOException {
+			for (String value : values)
+				printer.print(value);
+			if (includeAccountType)
+				printer.print(accountType);
+			printer.println();
+		}
+	}
+
+	@NotThreadSafe
+	protected static class AccountReportRecord {
+		@Nullable
+		private String accountType;
+
+		@Nullable
+		public String getAccountType() {
+			return accountType;
+		}
+
+		public void setAccountType(@Nullable String accountType) {
+			this.accountType = accountType;
+		}
+	}
+
 	public void runAdminAnalyticsSignInPageviewNoAccountReportCsv(@Nonnull InstitutionId institutionId,
 																																@Nonnull LocalDateTime startDateTime,
 																																@Nonnull LocalDateTime endDateTime,
@@ -1532,6 +1575,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -1591,7 +1635,7 @@ public class ReportingService {
 				getStrings().get("Client Device Time Zone")
 		);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (AdminAnalyticsSignInPageviewNoAccountReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(12);
 
@@ -1608,7 +1652,7 @@ public class ReportingService {
 				recordElements.add(record.getAppVersion());
 				recordElements.add(record.getClientDeviceTimeZone());
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, null);
 			}
 
 			csvPrinter.flush();
@@ -1631,6 +1675,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -1639,6 +1684,7 @@ public class ReportingService {
 		List<AdminAnalyticsAccountSignupUnverifiedReportRecord> records = getDatabase().queryForList("""
 						SELECT
 							a.account_id,
+							a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							ai.created AS invite_created_at,
 							ai.email_address,
 							a.first_name,
@@ -1676,13 +1722,13 @@ public class ReportingService {
 									AND LOWER(ai_claimed.email_address) = LOWER(ai.email_address)
 									AND ai_claimed.claimed = TRUE
 							)
-							AND (a.account_id IS NULL OR a.role_id = ?)
-							AND (a.account_id IS NULL OR a.test_account = FALSE)
+							AND (a.account_id IS NULL OR (a.role_id = ? AND a.test_account = FALSE)
+								OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 							AND (a.account_id IS NULL OR a.account_source_id = ?)
 						ORDER BY ai.created, ml.created
 						""", AdminAnalyticsAccountSignupUnverifiedReportRecord.class, MessageTypeId.EMAIL,
 				EmailMessageTemplate.ACCOUNT_VERIFICATION, EmailMessageTemplate.V2_ACCOUNT_VERIFICATION,
-				institutionId, startInstant, endInstant, RoleId.PATIENT, AccountSourceId.EMAIL_PASSWORD);
+				institutionId, startInstant, endInstant, RoleId.PATIENT, columns.includeAdminsAndTestAccounts(), AccountSourceId.EMAIL_PASSWORD);
 
 		DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 				.withZone(institutionTimeZone)
@@ -1704,7 +1750,7 @@ public class ReportingService {
 				getStrings().get("Delivery Failed Reason")
 		);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (AdminAnalyticsAccountSignupUnverifiedReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(13);
 
@@ -1722,7 +1768,7 @@ public class ReportingService {
 				recordElements.add(record.getDeliveryFailed() == null ? "" : dateTimeFormatter.format(record.getDeliveryFailed()));
 				recordElements.add(record.getDeliveryFailedReason());
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -1745,6 +1791,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -1753,6 +1800,7 @@ public class ReportingService {
 		List<AdminAnalyticsAccountOnboardingIncompleteReportRecord> records = getDatabase().queryForList("""
 						SELECT
 							a.account_id,
+							a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							a.created AS account_created_at,
 							a.email_address,
 							a.first_name,
@@ -1801,8 +1849,8 @@ public class ReportingService {
 							AND i.onboarding_screening_flow_id IS NOT NULL
 							AND a.created >= ?
 							AND a.created <= ?
-							AND a.role_id = ?
-							AND a.test_account = FALSE
+							AND ((a.role_id = ? AND a.test_account = FALSE)
+								OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 							AND NOT EXISTS (
 								SELECT 1
 								FROM screening_session ss_completed
@@ -1814,7 +1862,7 @@ public class ReportingService {
 							)
 						ORDER BY a.created, ss.created, sa.created
 						""", AdminAnalyticsAccountOnboardingIncompleteReportRecord.class, institutionId, startInstant, endInstant,
-				RoleId.PATIENT);
+				RoleId.PATIENT, columns.includeAdminsAndTestAccounts());
 
 		DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 				.withZone(institutionTimeZone)
@@ -1844,7 +1892,7 @@ public class ReportingService {
 				getStrings().get("Answer Created At ({{timeZone}})", Map.of("timeZone", institutionTimeZone.getId()))
 		);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (AdminAnalyticsAccountOnboardingIncompleteReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(21);
 
@@ -1870,7 +1918,7 @@ public class ReportingService {
 				recordElements.add(record.getAnswerScore() == null ? "" : record.getAnswerScore().toString());
 				recordElements.add(record.getAnswerCreatedAt() == null ? "" : dateTimeFormatter.format(record.getAnswerCreatedAt()));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -1893,6 +1941,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -1901,6 +1950,7 @@ public class ReportingService {
 		List<AdminAnalyticsAccountOnboardingCompleteReportRecord> records = getDatabase().queryForList("""
 						SELECT
 							a.account_id,
+							a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							a.created AS account_created_at,
 							a.email_address,
 							a.first_name,
@@ -1950,11 +2000,11 @@ public class ReportingService {
 							AND i.onboarding_screening_flow_id IS NOT NULL
 							AND a.created >= ?
 							AND a.created <= ?
-							AND a.role_id = ?
-							AND a.test_account = FALSE
+							AND ((a.role_id = ? AND a.test_account = FALSE)
+								OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 						ORDER BY a.created, ss.created, sa.created
 						""", AdminAnalyticsAccountOnboardingCompleteReportRecord.class, institutionId, startInstant, endInstant,
-				RoleId.PATIENT);
+				RoleId.PATIENT, columns.includeAdminsAndTestAccounts());
 
 		DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 				.withZone(institutionTimeZone)
@@ -1984,7 +2034,7 @@ public class ReportingService {
 				getStrings().get("Answer Created At ({{timeZone}})", Map.of("timeZone", institutionTimeZone.getId()))
 		);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (AdminAnalyticsAccountOnboardingCompleteReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(21);
 
@@ -2010,7 +2060,7 @@ public class ReportingService {
 				recordElements.add(record.getAnswerScore() == null ? "" : record.getAnswerScore().toString());
 				recordElements.add(record.getAnswerCreatedAt() == null ? "" : dateTimeFormatter.format(record.getAnswerCreatedAt()));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -2076,6 +2126,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -2099,6 +2150,7 @@ public class ReportingService {
 						)
 						SELECT
 							a.account_id,
+							a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							a.email_address,
 							a.created AS account_created_at,
 							a.role_id,
@@ -2150,7 +2202,7 @@ public class ReportingService {
 				.withZone(institutionTimeZone)
 				.withLocale(reportLocale);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(ACCOUNT_GEOLOCATION_HEADER_COLUMNS.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(ACCOUNT_GEOLOCATION_HEADER_COLUMNS))) {
 			for (AccountGeolocationReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(ACCOUNT_GEOLOCATION_HEADER_COLUMNS.size());
 
@@ -2194,7 +2246,7 @@ public class ReportingService {
 				recordElements.add(record.getLastLookupAttemptedAt() == null ? "" : dateTimeFormatter.format(record.getLastLookupAttemptedAt()));
 				recordElements.add(record.getLastLookupSucceededAt() == null ? "" : dateTimeFormatter.format(record.getLastLookupSucceededAt()));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -2217,6 +2269,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -2226,6 +2279,7 @@ public class ReportingService {
 						SELECT
 							sa.screening_answer_id AS feedback_id,
 							cs.account_id,
+							a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							c.course_id,
 							c.title AS course_title,
 							cs.course_session_id,
@@ -2249,7 +2303,7 @@ public class ReportingService {
 							ON a.account_id = cs.account_id
 						WHERE a.institution_id = ?
 							AND ss.target_account_id = cs.account_id
-							AND a.test_account = FALSE
+							AND (a.test_account = FALSE OR ?)
 							AND sq.screening_answer_format_id = 'FREEFORM_TEXT'
 							AND sa.created >= ?
 							AND sa.created <= ?
@@ -2260,7 +2314,7 @@ public class ReportingService {
 								OR LOWER(REGEXP_REPLACE(BTRIM(REGEXP_REPLACE(sq.question_text, '<[^>]+>', ' ', 'g')), '\\s+', ' ', 'g')) = ?
 							)
 						ORDER BY sa.created, sa.screening_answer_id
-						""", CourseFeedbackReportRecord.class, institutionId, startInstant, endInstant,
+						""", CourseFeedbackReportRecord.class, institutionId, columns.includeAdminsAndTestAccounts(), startInstant, endInstant,
 				LEGACY_COURSE_FEEDBACK_REPORTING_KEY, COURSE_FEEDBACK_QUESTION_TEXT.toLowerCase(Locale.ROOT));
 
 		DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -2278,7 +2332,7 @@ public class ReportingService {
 				getStrings().get("Feedback Submitted At ({{timeZone}})", Map.of("timeZone", institutionTimeZone.getId()))
 		);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (CourseFeedbackReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(8);
 
@@ -2291,7 +2345,7 @@ public class ReportingService {
 				recordElements.add(neutralizeSpreadsheetFormula(record.getFeedback()));
 				recordElements.add(record.getFeedbackSubmittedAt() == null ? "" : dateTimeFormatter.format(record.getFeedbackSubmittedAt()));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -2592,6 +2646,7 @@ public class ReportingService {
 			throw new IllegalArgumentException(format("Account %s does not belong to institution %s", accountId, institutionId.name()));
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime == null ? null : startDateTime.atZone(institutionTimeZone).toInstant();
@@ -2608,6 +2663,7 @@ public class ReportingService {
 				target_account AS (
 					SELECT
 						a.account_id,
+						a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 						a.created AS account_created_at
 					FROM account a
 					JOIN report_context rc
@@ -3018,7 +3074,7 @@ public class ReportingService {
 						AND (rc.start_at IS NULL OR gsr.created >= rc.start_at)
 						AND (rc.end_at IS NULL OR gsr.created <= rc.end_at)
 				)
-				SELECT *
+				SELECT timeline.*, (SELECT account_type FROM target_account) AS account_type
 				FROM (
 					SELECT * FROM account_created_events
 					UNION ALL
@@ -3049,7 +3105,7 @@ public class ReportingService {
 				.withZone(institutionTimeZone)
 				.withLocale(reportLocale);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(ACCOUNT_TIMELINE_HEADER_COLUMNS.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(ACCOUNT_TIMELINE_HEADER_COLUMNS))) {
 			for (AccountTimelineReportRecord record : records) {
 				List<String> recordElements = new ArrayList<>(ACCOUNT_TIMELINE_HEADER_COLUMNS.size());
 
@@ -3074,7 +3130,7 @@ public class ReportingService {
 				recordElements.add(record.getSourceId() == null ? "" : record.getSourceId());
 				recordElements.add(record.getDetailsJson() == null ? "" : record.getDetailsJson());
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -3106,7 +3162,9 @@ public class ReportingService {
 	}
 
 	private void runWrapUpEvaluationReportCsv(InstitutionId institutionId, LocalDateTime startDateTime, LocalDateTime endDateTime, ZoneId reportTimeZone, Writer writer, String screeningName, String keyPrefix, List<String> headers) {
-		ZoneId timeZone = getInstitutionService().findInstitutionById(institutionId).get().getTimeZone();
+		Institution institution = getInstitutionService().findInstitutionById(institutionId).orElseThrow();
+		AccountReportColumns columns = new AccountReportColumns(institution);
+		ZoneId timeZone = institution.getTimeZone();
 		if (timeZone == null)
 			timeZone = reportTimeZone;
 
@@ -3158,8 +3216,8 @@ public class ReportingService {
 							)
 						) AS answer_values(reporting_key, reporting_value)
 					WHERE a.institution_id = ?
-						AND a.role_id = ?
-						AND a.test_account = FALSE
+						AND ((a.role_id = ? AND a.test_account = FALSE)
+							OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 						AND s.name = ?
 						AND sa.created >= rw.report_start_at
 						AND sa.created <= rw.report_end_at
@@ -3193,16 +3251,18 @@ public class ReportingService {
 			)
 			SELECT
 				latest.account_id,
+				a.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 				latest.course_session_id,
 				TO_CHAR(latest.feedback_submitted_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD HH24:MI:SS') AS feedback_submitted_at,
 				sv.screening_values_json
 			FROM latest_screening_session latest
+			JOIN account a ON a.account_id = latest.account_id
 			LEFT JOIN screening_values sv ON sv.account_id = latest.account_id
 			ORDER BY latest.account_id
 			""", WrapUpEvaluationReportRecord.class,
-				start, end, institutionId, RoleId.PATIENT, screeningName, keyPrefix, keyPrefix);
+				start, end, institutionId, RoleId.PATIENT, columns.includeAdminsAndTestAccounts(), screeningName, keyPrefix, keyPrefix);
 
-		try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headers.toArray(new String[0])))) {
+		try (CSVPrinter printer = new CSVPrinter(writer, columns.format(headers))) {
 			for (WrapUpEvaluationReportRecord record : records) {
 				Map<String, String> values = parseJsonObjectAsStringMap(record.getScreeningValuesJson());
 				List<String> row = new ArrayList<>(headers.size());
@@ -3218,7 +3278,7 @@ public class ReportingService {
 						row.add(formatCourseMcbDownloadScreeningValue(header, values.get(header)));
 				}
 
-				printer.printRecord(row);
+				columns.printRecord(printer, row, record.getAccountType());
 			}
 
 			printer.flush();
@@ -3363,23 +3423,25 @@ public class ReportingService {
 			headers.addAll(BUILDING_HEALTHY_SLEEP_DOWNLOAD_UNIT_HEADERS);
 		headers.addAll(BUILDING_HEALTHY_SLEEP_DOWNLOAD_WRAP_UP_HEADERS);
 
-		ZoneId timeZone = getInstitutionService().findInstitutionById(institutionId).orElseThrow().getTimeZone();
+		Institution institution = getInstitutionService().findInstitutionById(institutionId).orElseThrow();
+		AccountReportColumns columns = new AccountReportColumns(institution);
+		ZoneId timeZone = institution.getTimeZone();
 		if (timeZone == null)
 			timeZone = reportTimeZone;
 
 		DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy", reportLocale).withZone(timeZone);
 		List<String> records = hasSleepCourse
 				? database.queryForList(BUILDING_HEALTHY_SLEEP_DOWNLOAD_SQL, String.class, institutionId, startDateTime.atZone(timeZone).toInstant(),
-						endDateTime.atZone(timeZone).toInstant(), BUILDING_HEALTHY_SLEEP_COURSE_REPORTING_KEY, RoleId.PATIENT)
+						endDateTime.atZone(timeZone).toInstant(), BUILDING_HEALTHY_SLEEP_COURSE_REPORTING_KEY, RoleId.PATIENT, columns.includeAdminsAndTestAccounts())
 				: List.of();
 
-		try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headers.toArray(new String[0])))) {
+		try (CSVPrinter printer = new CSVPrinter(writer, columns.format(headers))) {
 			for (String record : records) {
 				BuildingHealthySleepDownloadRow row = GSON.fromJson(record, BuildingHealthySleepDownloadRow.class);
 				Map<String, String> values = buildingHealthySleepDownloadValues(row, dateFormatter);
-				printer.printRecord(headers.stream()
+				columns.printRecord(printer, headers.stream()
 						.map(header -> values.getOrDefault(header, defaultBuildingHealthySleepDownloadValue(header)))
-						.toList());
+						.toList(), row.accountType);
 			}
 
 			printer.flush();
@@ -3432,6 +3494,7 @@ public class ReportingService {
 
 	private static final class BuildingHealthySleepDownloadRow {
 		private String recordId;
+		private String accountType;
 		private String email;
 		private String emailEnteredAt;
 		private String emailVerifiedAt;
@@ -3466,8 +3529,8 @@ public class ReportingService {
 				FROM report_window rw
 				JOIN account a ON a.institution_id = rw.institution_id
 				WHERE a.created BETWEEN rw.start_at AND rw.end_at
-					AND a.role_id = ?
-					AND a.test_account = FALSE
+					AND ((a.role_id = ? AND a.test_account = FALSE)
+						OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 			),
 			report_units AS (
 				SELECT cu.course_unit_id, cu.course_unit_type_id, c.reporting_key AS course_key,
@@ -3616,6 +3679,7 @@ public class ReportingService {
 			)
 			SELECT JSONB_BUILD_OBJECT(
 				'recordId', a.account_id,
+				'accountType', a.metadata #>> '{behaviorBridge,accountType}',
 				'email', a.email_address,
 				'emailEnteredAt', em.entered_at,
 				'emailVerifiedAt', em.verified_at,
@@ -3661,6 +3725,7 @@ public class ReportingService {
 		requireNonNull(writer);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -3699,8 +3764,8 @@ public class ReportingService {
 							WHERE a.institution_id = ?
 								AND a.created >= rw.report_start_at
 								AND a.created <= rw.report_end_at
-								AND a.role_id = ?
-								AND a.test_account = FALSE
+								AND ((a.role_id = ? AND a.test_account = FALSE)
+									OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 								AND EXISTS (
 									SELECT 1
 									FROM screening_session ss_completed
@@ -3967,6 +4032,7 @@ public class ReportingService {
 						)
 						SELECT
 							ra.account_id,
+							ra.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							ra.account_created_at,
 							ra.email_address,
 							aem.email_entered_at,
@@ -3991,14 +4057,14 @@ public class ReportingService {
 						LEFT JOIN account_content_metric_maps acmm
 							ON acmm.account_id = ra.account_id
 						ORDER BY ra.account_created_at, ra.account_id
-						""", CourseMcbDownloadReportRecord.class, institutionId, startInstant, endInstant, institutionId, RoleId.PATIENT,
+						""", CourseMcbDownloadReportRecord.class, institutionId, startInstant, endInstant, institutionId, RoleId.PATIENT, columns.includeAdminsAndTestAccounts(),
 				institutionId, institutionId, institutionId, institutionId, institutionId, institutionId);
 
 		DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
 				.withZone(institutionTimeZone)
 				.withLocale(reportLocale);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(ACCOUNT_ONBOARDING_COMPLETE_V2_HEADER_COLUMNS.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(ACCOUNT_ONBOARDING_COMPLETE_V2_HEADER_COLUMNS))) {
 			for (CourseMcbDownloadReportRecord record : records) {
 				Map<String, String> screeningValues = parseJsonObjectAsStringMap(record.getScreeningValuesJson());
 				Map<String, String> metricCompleteValues = parseJsonObjectAsStringMap(record.getMetricCompleteValuesJson());
@@ -4010,7 +4076,7 @@ public class ReportingService {
 				for (String headerColumn : ACCOUNT_ONBOARDING_COMPLETE_V2_HEADER_COLUMNS)
 					recordElements.add(resolveCourseMcbDownloadColumnValue(headerColumn, record, dateFormatter, screeningValues, metricCompleteValues, metricTimeValues, metricVisitValues));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -4035,6 +4101,7 @@ public class ReportingService {
 		requireNonNull(headerColumns);
 
 		Institution institution = getInstitutionService().findInstitutionById(institutionId).get();
+		AccountReportColumns columns = new AccountReportColumns(institution);
 		ZoneId institutionTimeZone = institution.getTimeZone() != null ? institution.getTimeZone() : reportTimeZone;
 
 		Instant startInstant = startDateTime.atZone(institutionTimeZone).toInstant();
@@ -4120,8 +4187,8 @@ public class ReportingService {
 								WHERE a.institution_id = ?
 									AND a.created >= rw.report_start_at
 									AND a.created <= rw.report_end_at
-									AND a.role_id = ?
-									AND a.test_account = FALSE
+									AND ((a.role_id = ? AND a.test_account = FALSE)
+										OR (? AND (a.role_id = 'ADMINISTRATOR' OR a.test_account)))
 							),
 								account_site_metrics AS MATERIALIZED (
 									SELECT
@@ -4529,6 +4596,7 @@ public class ReportingService {
 						)
 						SELECT
 							ra.account_id,
+							ra.metadata #>> '{behaviorBridge,accountType}' AS account_type,
 							ra.account_created_at,
 							ra.email_address,
 							aem.email_entered_at,
@@ -4556,13 +4624,13 @@ public class ReportingService {
 							ON acmm.account_id = ra.account_id
 						ORDER BY ra.account_created_at, ra.account_id
 						""", CourseMcbDownloadReportRecord.class, institutionId, startInstant, endInstant, institutionId, institutionId, institutionId, institutionId,
-				RoleId.PATIENT, institutionId, institutionId, institutionId, institutionId, institutionId);
+				RoleId.PATIENT, columns.includeAdminsAndTestAccounts(), institutionId, institutionId, institutionId, institutionId, institutionId);
 
 		DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
 				.withZone(institutionTimeZone)
 				.withLocale(reportLocale);
 
-		try (CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader(headerColumns.toArray(new String[0])))) {
+		try (CSVPrinter csvPrinter = new CSVPrinter(writer, columns.format(headerColumns))) {
 			for (CourseMcbDownloadReportRecord record : records) {
 				Map<String, String> screeningValues = parseJsonObjectAsStringMap(record.getScreeningValuesJson());
 				Map<String, String> metricCompleteValues = parseJsonObjectAsStringMap(record.getMetricCompleteValuesJson());
@@ -4574,7 +4642,7 @@ public class ReportingService {
 				for (String headerColumn : headerColumns)
 					recordElements.add(resolveCourseMcbDownloadColumnValue(headerColumn, record, dateFormatter, screeningValues, metricCompleteValues, metricTimeValues, metricVisitValues));
 
-				csvPrinter.printRecord(recordElements.toArray(new Object[0]));
+				columns.printRecord(csvPrinter, recordElements, record.getAccountType());
 			}
 
 			csvPrinter.flush();
@@ -5169,7 +5237,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class AccountTimelineReportRecord {
+	protected static class AccountTimelineReportRecord extends AccountReportRecord {
 		@Nullable
 		private Instant occurredAt;
 		@Nullable
@@ -5393,7 +5461,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class AccountGeolocationReportRecord {
+	protected static class AccountGeolocationReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID accountId;
 		@Nullable
@@ -5903,7 +5971,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class CourseFeedbackReportRecord {
+	protected static class CourseFeedbackReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID feedbackId;
 		@Nullable
@@ -5995,7 +6063,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class WrapUpEvaluationReportRecord {
+	protected static class WrapUpEvaluationReportRecord extends AccountReportRecord {
 		@Nullable private UUID accountId;
 		@Nullable private UUID courseSessionId;
 		@Nullable private String feedbackSubmittedAt;
@@ -6011,7 +6079,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class CourseMcbDownloadReportRecord {
+	protected static class CourseMcbDownloadReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID accountId;
 		@Nullable
@@ -6295,7 +6363,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class AdminAnalyticsAccountSignupUnverifiedReportRecord {
+	protected static class AdminAnalyticsAccountSignupUnverifiedReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID accountId;
 		@Nullable
@@ -6442,7 +6510,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class AdminAnalyticsAccountOnboardingIncompleteReportRecord {
+	protected static class AdminAnalyticsAccountOnboardingIncompleteReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID accountId;
 		@Nullable
@@ -6677,7 +6745,7 @@ public class ReportingService {
 	}
 
 	@NotThreadSafe
-	protected static class AdminAnalyticsAccountOnboardingCompleteReportRecord {
+	protected static class AdminAnalyticsAccountOnboardingCompleteReportRecord extends AccountReportRecord {
 		@Nullable
 		private UUID accountId;
 		@Nullable
