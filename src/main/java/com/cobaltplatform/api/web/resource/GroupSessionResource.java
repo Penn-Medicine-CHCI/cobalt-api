@@ -411,7 +411,7 @@ public class GroupSessionResource {
 		if (groupSession == null)
 			throw new NotFoundException();
 
-		if (!getAuthorizationService().canEditGroupSession(groupSession, account))
+		if (!getAuthorizationService().canEditGroupSessionStatus(groupSession, account))
 			throw new AuthorizationException();
 
 		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.GROUP_SESSION_UPDATE_STATUS);

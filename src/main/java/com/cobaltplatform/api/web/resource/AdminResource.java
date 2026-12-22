@@ -34,7 +34,6 @@ import com.cobaltplatform.api.model.api.response.TagApiResponse.TagApiResponseFa
 import com.cobaltplatform.api.model.api.response.TagGroupApiResponse;
 import com.cobaltplatform.api.model.api.response.TagGroupApiResponse.TagGroupApiResponseFactory;
 import com.cobaltplatform.api.model.db.Account;
-import com.cobaltplatform.api.model.db.AccountCapabilityType.AccountCapabilityTypeId;
 import com.cobaltplatform.api.model.db.ContentStatus;
 import com.cobaltplatform.api.model.db.ContentType;
 import com.cobaltplatform.api.model.db.FileUploadType;
@@ -163,6 +162,7 @@ public class AdminResource {
 	@AuthenticationRequired
 	@ReadReplica
 	public ApiResponse getMyContentFilter() {
+		getAdminContentService().requireContentAdministration(getCurrentContext().getAccount().get());
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("contentTypes", getContentService().findContentTypes());
 			put("institutions", getInstitutionService().findInstitutionsWhoAreSharingWithMe().stream().
@@ -182,6 +182,7 @@ public class AdminResource {
 																@QueryParameter Optional<Boolean> sharingOn,
 																@QueryParameter Optional<String> tagId) {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		//TODO: create a filter object to pass all the query params
 		FindResult<AdminContent> content = getAdminContentService()
@@ -199,6 +200,7 @@ public class AdminResource {
 	@ReadReplica
 	public ApiResponse tagsForContent() {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		List<TagGroupApiResponse> tagGroups = getTagService().findTagGroupsByInstitutionId(account.getInstitutionId()).stream()
 				.map(tagGroup -> getTagGroupApiResponseFactory().create(tagGroup))
@@ -219,6 +221,7 @@ public class AdminResource {
 	@ReadReplica
 	public ApiResponse getContentStatuses() {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 		if (account.getRoleId() == RoleId.ADMINISTRATOR) {
 			return new ApiResponse(Map.of(
 					"contentStatuses", getAdminContentService().findContentStatuses().stream().
@@ -235,11 +238,7 @@ public class AdminResource {
 		requireNonNull(requestBody);
 
 		Account account = getCurrentContext().getAccount().get();
-
-		if (account.getRoleId() != RoleId.ADMINISTRATOR
-				|| !account.getAccountCapabilityTypeIds().contains(AccountCapabilityTypeId.CONTENT_ADMIN))
-			throw new AuthorizationException();
-
+		getAdminContentService().requireContentAdministration(account);
 		CreateContentRequest request = getRequestBodyParser().parse(requestBody, CreateContentRequest.class);
 
 		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.CONTENT_CREATE);
@@ -259,6 +258,7 @@ public class AdminResource {
 		requireNonNull(contentId);
 
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 		UpdateContentRequest request = getRequestBodyParser().parse(requestBody, UpdateContentRequest.class);
 		request.setContentId(contentId);
 
@@ -280,6 +280,7 @@ public class AdminResource {
 		requireNonNull(contentId);
 
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 		Optional<AdminContent> content = getAdminContentService().findAdminContentByIdForInstitution(account.getInstitutionId(), contentId);
 
 		if (!content.isPresent())
@@ -297,6 +298,7 @@ public class AdminResource {
 	public ApiResponse deleteContent(@Nonnull @PathParameter UUID contentId) {
 		requireNonNull(contentId);
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 		Optional<AdminContent> content = getAdminContentService().findAdminContentByIdForInstitution(account.getInstitutionId(), contentId);
 
 		if (!content.isPresent())
@@ -306,7 +308,7 @@ public class AdminResource {
 
 		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.CONTENT_DELETE);
 
-		getAdminContentService().deleteContentById(contentId);
+		getAdminContentService().deleteContentById(contentId, account);
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("content", content.get());
 		}});
@@ -320,12 +322,13 @@ public class AdminResource {
 		requireNonNull(requestBody);
 
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		CreateFileUploadRequest request = getRequestBodyParser().parse(requestBody, CreateFileUploadRequest.class);
 		request.setAccountId(account.getAccountId());
 		request.setFileUploadTypeId(FileUploadType.FileUploadTypeId.CONTENT);
 
-		FileUploadResult fileUploadResult = getAdminContentService().createContentFileUpload(request, "content/images");
+		FileUploadResult fileUploadResult = getAdminContentService().createContentFileUpload(account, request, "content/images");
 
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("fileUploadResult", getFileUploadResultApiResponseFactory().create(fileUploadResult));
@@ -339,12 +342,13 @@ public class AdminResource {
 		requireNonNull(requestBody);
 
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		CreateFileUploadRequest request = getRequestBodyParser().parse(requestBody, CreateFileUploadRequest.class);
 		request.setAccountId(account.getAccountId());
 		request.setFileUploadTypeId(FileUploadType.FileUploadTypeId.CONTENT_IMAGE);
 
-		FileUploadResult fileUploadResult = getAdminContentService().createContentFileUpload(request, "content/files");
+		FileUploadResult fileUploadResult = getAdminContentService().createContentFileUpload(account, request, "content/files");
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("fileUploadResult", getFileUploadResultApiResponseFactory().create(fileUploadResult));
 		}});
@@ -355,6 +359,7 @@ public class AdminResource {
 	@AuthenticationRequired
 	public ApiResponse addContent(@Nonnull @PathParameter UUID contentId) {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		getAdminContentService().addContentToInstitution(contentId, account);
 		Optional<AdminContent> content = getAdminContentService()
@@ -370,6 +375,7 @@ public class AdminResource {
 	@AuthenticationRequired
 	public ApiResponse removeContent(@Nonnull @PathParameter UUID contentId) {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		getAdminContentService().removeContentFromInstitution(contentId, account);
 
@@ -386,6 +392,7 @@ public class AdminResource {
 	@AuthenticationRequired
 	public ApiResponse forceExpireContent(@Nonnull @PathParameter UUID contentId) {
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
 
 		getAdminContentService().forceExpireContent(contentId, account);
 
@@ -401,9 +408,9 @@ public class AdminResource {
 	@PUT("/admin/content/{contentId}/publish")
 	@AuthenticationRequired
 	public ApiResponse publishContent(@Nonnull @PathParameter UUID contentId) {
-		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.CONTENT_PUBLISH);
-
 		Account account = getCurrentContext().getAccount().get();
+		getAdminContentService().requireContentAdministration(account);
+		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.CONTENT_PUBLISH);
 		getAdminContentService().publishContent(contentId, account);
 		Optional<AdminContent> content = getAdminContentService()
 				.findAdminContentByIdForInstitution(account.getInstitutionId(), contentId);

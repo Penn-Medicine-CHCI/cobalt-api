@@ -34,6 +34,11 @@ import com.cobaltplatform.api.model.api.request.UpdateCareResourceLocationNoteRe
 import com.cobaltplatform.api.model.api.request.UpdateCareResourceLocationRequest;
 import com.cobaltplatform.api.model.api.request.UpdateCareResourceRequest;
 import com.cobaltplatform.api.model.db.Address;
+import com.cobaltplatform.api.model.db.Account;
+import com.cobaltplatform.api.model.db.RawPatientOrder;
+import com.cobaltplatform.api.model.db.Role.RoleId;
+import com.soklet.web.exception.AuthorizationException;
+import com.soklet.web.exception.NotFoundException;
 import com.cobaltplatform.api.model.db.CareResource;
 import com.cobaltplatform.api.model.db.CareResourceLocation;
 import com.cobaltplatform.api.model.db.CareResourceTag;
@@ -81,6 +86,8 @@ import static org.apache.commons.lang3.StringUtils.trimToNull;
 @Singleton
 @ThreadSafe
 public class CareResourceService {
+	@Nonnull
+	private final Provider<AuthorizationService> authorizationServiceProvider;
 
 	@Nonnull
 	private final DatabaseProvider databaseProvider;
@@ -103,7 +110,10 @@ public class CareResourceService {
 														 @Nonnull Provider<AccountService> accountServiceProvider,
 														 @Nonnull Provider<AddressService> addressServiceProvider,
 														 @Nonnull Provider<PatientOrderService> patientOrderServiceProvider,
-														 @Nonnull PlaceService placeService) {
+														 @Nonnull PlaceService placeService,
+														 @Nonnull Provider<AuthorizationService> authorizationServiceProvider) {
+		requireNonNull(authorizationServiceProvider);
+		this.authorizationServiceProvider = authorizationServiceProvider;
 		requireNonNull(databaseProvider);
 		requireNonNull(strings);
 		requireNonNull(accountServiceProvider);
@@ -676,8 +686,12 @@ public class CareResourceService {
 	}
 
 	@Nonnull
-	public UUID createCareResourceLocationForResourcePacket(@Nonnull CreateCareResourceLocationForResourcePacket request) {
+	public UUID createCareResourceLocationForResourcePacket(@Nonnull CreateCareResourceLocationForResourcePacket request,
+			@Nonnull Account account) {
 		requireNonNull(request);
+		requirePacketAdministration(request.getResourcePacketId(), account);
+		findCareResourceLocationById(request.getCareResourceLocationId(), account.getInstitutionId()).orElseThrow(NotFoundException::new);
+		request.setCreatedByAccountId(account.getAccountId());
 
 		UUID resourcePacketCareResourceLocationId = UUID.randomUUID();
 		UUID resourcePacketId = request.getResourcePacketId();
@@ -744,8 +758,10 @@ public class CareResourceService {
 	}
 
 	@Nonnull
-	public UUID updateCareResourceLocationNote(UpdateCareResourceLocationNoteRequest request) {
+	public UUID updateCareResourceLocationNote(UpdateCareResourceLocationNoteRequest request, @Nonnull Account account) {
 		requireNonNull(request);
+		requireResourceAdministration(account);
+		findCareResourceLocationById(request.getCareResourceLocationId(), account.getInstitutionId()).orElseThrow(NotFoundException::new);
 
 		String internalNotes = trimToNull(request.getInternalNotes());
 		UUID careResourceLocationId = request.getCareResourceLocationId();
@@ -1189,13 +1205,15 @@ public class CareResourceService {
 	}
 
 	@Nonnull
-	public boolean deleteCareResource(@Nonnull UUID careResourceId) {
+	public boolean deleteCareResource(@Nonnull UUID careResourceId, @Nonnull Account account) {
 		requireNonNull(careResourceId);
+		requireResourceAdministration(account);
+		findCareResourceById(careResourceId, account.getInstitutionId()).orElseThrow(NotFoundException::new);
 
 		List<CareResourceLocation> careResourceLocations = findCareResourceLocations(careResourceId);
 
 		for (CareResourceLocation careResourceLocation : careResourceLocations)
-			deleteCareResourceLocation((careResourceLocation.getCareResourceLocationId()));
+			deleteCareResourceLocation(careResourceLocation.getCareResourceLocationId(), account);
 
 		boolean deleted = getDatabase().execute("""
 				UPDATE care_resource
@@ -1207,8 +1225,10 @@ public class CareResourceService {
 	}
 
 	@Nonnull
-	public boolean deleteCareResourceLocation(@Nonnull UUID careResourceLocationId) {
+	public boolean deleteCareResourceLocation(@Nonnull UUID careResourceLocationId, @Nonnull Account account) {
 		requireNonNull(careResourceLocationId);
+		requireResourceAdministration(account);
+		findCareResourceLocationById(careResourceLocationId, account.getInstitutionId()).orElseThrow(NotFoundException::new);
 
 		boolean deleted = getDatabase().execute("""
 				UPDATE care_resource_location
@@ -1220,11 +1240,13 @@ public class CareResourceService {
 	}
 
 	@Nonnull
-	public boolean deleteCareResourceLocationFromResourcePacket(@Nonnull UUID resourcePacketCareResourceLocationId) {
+	public boolean deleteCareResourceLocationFromResourcePacket(@Nonnull UUID resourcePacketCareResourceLocationId,
+			@Nonnull Account account) {
 		requireNonNull(resourcePacketCareResourceLocationId);
 
 		Optional<ResourcePacketCareResourceLocation> resourcePacketCareResourceLocation =
 				findResourcePacketCareResourceLocationById(resourcePacketCareResourceLocationId);
+		requirePacketAdministration(resourcePacketCareResourceLocation.orElseThrow(NotFoundException::new).getResourcePacketId(), account);
 
 		ValidationException validationException = new ValidationException();
 
@@ -1242,6 +1264,7 @@ public class CareResourceService {
 				        resource_packet_care_resource_location_id,
 				        ROW_NUMBER() OVER (ORDER BY display_order) AS row_num
 				    FROM resource_packet_care_resource_location
+				    WHERE resource_packet_id = ?
 				)
 				UPDATE resource_packet_care_resource_location
 				SET display_order = RowNumbered.row_num - 1
@@ -1249,7 +1272,7 @@ public class CareResourceService {
 				WHERE resource_packet_care_resource_location.resource_packet_care_resource_location_id 
 				= RowNumbered.resource_packet_care_resource_location_id
 				AND resource_packet_care_resource_location.resource_packet_id = ?;
-				""", resourcePacketCareResourceLocation.get().getResourcePacketId());
+				""", resourcePacketCareResourceLocation.get().getResourcePacketId(), resourcePacketCareResourceLocation.get().getResourcePacketId());
 
 		return deleted;
 	}
@@ -1267,13 +1290,15 @@ public class CareResourceService {
 
 	@Nonnull
 	public UUID updateCareResourceLocationFromResourcePacket(@Nonnull UUID resourcePacketCareResourceLocationId,
-																													 @Nonnull UpdateCareResourceLocationForResourcePacket request) {
+																													 @Nonnull UpdateCareResourceLocationForResourcePacket request,
+			@Nonnull Account account) {
 		requireNonNull(resourcePacketCareResourceLocationId);
 		requireNonNull(request);
 
 		ValidationException validationException = new ValidationException();
 		Optional<ResourcePacketCareResourceLocation> resourcePacketCareResourceLocation =
 				findResourcePacketCareResourceLocationById(resourcePacketCareResourceLocationId);
+		requirePacketAdministration(resourcePacketCareResourceLocation.orElseThrow(NotFoundException::new).getResourcePacketId(), account);
 
 		if (!resourcePacketCareResourceLocation.isPresent())
 			validationException.add(new ValidationException.FieldError("resourcePacketCareResourceLocationId", "Could not find location for resource packet"));
@@ -1293,8 +1318,10 @@ public class CareResourceService {
 								ELSE display_order
 						END
 						WHERE resource_packet_care_resource_location_id != ?
+						AND resource_packet_id = ?
 						""", request.getDisplayOrder(), resourcePacketCareResourceLocation.get().getDisplayOrder(),
-				request.getDisplayOrder(), resourcePacketCareResourceLocation.get().getDisplayOrder(), resourcePacketCareResourceLocationId);
+				request.getDisplayOrder(), resourcePacketCareResourceLocation.get().getDisplayOrder(), resourcePacketCareResourceLocationId,
+				resourcePacketCareResourceLocation.get().getResourcePacketId());
 
 		getDatabase().execute("""
 				UPDATE resource_packet_care_resource_location
@@ -1303,6 +1330,28 @@ public class CareResourceService {
 				""", request.getDisplayOrder(), resourcePacketCareResourceLocationId);
 
 		return resourcePacketCareResourceLocationId;
+	}
+
+	protected void requireResourceAdministration(@Nonnull Account account) {
+		requireNonNull(account);
+		if (!authorizationServiceProvider.get().canManageCareResources(account.getInstitutionId(), account))
+			throw new AuthorizationException();
+	}
+
+	protected void requirePacketAdministration(@Nullable UUID resourcePacketId, @Nonnull Account account) {
+		requireNonNull(account);
+		if (account.getRoleId() != RoleId.ADMINISTRATOR && account.getRoleId() != RoleId.MHIC)
+			throw new AuthorizationException();
+
+		if (resourcePacketId == null)
+			throw new NotFoundException();
+
+		ResourcePacket packet = getDatabase().queryForObject("SELECT * FROM resource_packet WHERE resource_packet_id = ?",
+				ResourcePacket.class, resourcePacketId).orElseThrow(NotFoundException::new);
+		RawPatientOrder order = getPatientOrderService().findRawPatientOrderById(packet.getPatientOrderId()).orElseThrow(NotFoundException::new);
+		if (order.getInstitutionId() != account.getInstitutionId()
+				|| !authorizationServiceProvider.get().canEditPatientOrder(order, account))
+			throw new AuthorizationException();
 	}
 
 	@Nonnull

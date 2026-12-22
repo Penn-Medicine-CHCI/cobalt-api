@@ -207,6 +207,9 @@ public class GroupSessionService implements AutoCloseable {
 		);
 	}
 
+	@Nonnull
+	private final Provider<AuthorizationService> authorizationServiceProvider;
+
 	@Inject
 	public GroupSessionService(@Nonnull Provider<AccountService> accountServiceProvider,
 														 @Nonnull Provider<InstitutionService> institutionServiceProvider,
@@ -223,7 +226,10 @@ public class GroupSessionService implements AutoCloseable {
 														 @Nonnull ICalInviteGenerator iCalInviteGenerator,
 														 @Nonnull Configuration configuration,
 														 @Nonnull Strings strings,
-														 @Nonnull SystemService systemService) {
+														 @Nonnull SystemService systemService,
+											 @Nonnull Provider<AuthorizationService> authorizationServiceProvider) {
+		requireNonNull(authorizationServiceProvider);
+		this.authorizationServiceProvider = authorizationServiceProvider;
 		requireNonNull(accountServiceProvider);
 		requireNonNull(institutionServiceProvider);
 		requireNonNull(messageServiceProvider);
@@ -1399,7 +1405,7 @@ public class GroupSessionService implements AutoCloseable {
 		requireNonNull(account);
 
 		UUID groupSessionId = request.getGroupSessionId();
-		UUID accountId = request.getAccountId();
+		UUID accountId = account.getAccountId();
 		GroupSessionStatusId groupSessionStatusId = request.getGroupSessionStatusId();
 		GroupSession groupSession = null;
 		ValidationException validationException = new ValidationException();
@@ -1412,6 +1418,9 @@ public class GroupSessionService implements AutoCloseable {
 			if (groupSession == null)
 				validationException.add(new FieldError("groupSessionId", getStrings().get("Invalid Group Session.")));
 		}
+
+		if (groupSession != null && !authorizationServiceProvider.get().canEditGroupSessionStatus(groupSession, account))
+			throw new com.soklet.web.exception.AuthorizationException();
 
 		if (accountId == null)
 			validationException.add(new FieldError("accountId", getStrings().get("Account ID is required.")));

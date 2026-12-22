@@ -186,8 +186,9 @@ public class AuthorizationService {
 		accountCapabilityFlags.setCanImportIcPatientOrders(accountCapabilityTypeIds.contains(AccountCapabilityTypeId.MHIC_ADMIN));
 		accountCapabilityFlags.setCanAdministerIcDepartments(accountCapabilityTypeIds.contains(AccountCapabilityTypeId.MHIC_ADMIN)
 				|| accountCapabilityTypeIds.contains(AccountCapabilityTypeId.MHIC_DEPARTMENT_ADMIN));
-		accountCapabilityFlags.setCanAdministerContent(accountCapabilityTypeIds.contains(AccountCapabilityTypeId.CONTENT_ADMIN));
-		accountCapabilityFlags.setCanAdministerGroupSessions(accountCapabilityTypeIds.contains(AccountCapabilityTypeId.GROUP_SESSION_ADMIN));
+		accountCapabilityFlags.setCanAdministerContent(account.getRoleId() == RoleId.ADMINISTRATOR
+				&& accountCapabilityTypeIds.contains(AccountCapabilityTypeId.CONTENT_ADMIN));
+		accountCapabilityFlags.setCanAdministerGroupSessions(canAdministerGroupSessions(account.getInstitutionId(), account));
 		accountCapabilityFlags.setCanViewAnalytics(accountCapabilityTypeIds.contains(AccountCapabilityTypeId.ANALYTICS_VIEWER));
 
 		// You can view provider reports if you have "report admin" (all reports) or any individual report access
@@ -240,7 +241,7 @@ public class AuthorizationService {
 		requireNonNull(groupSession);
 		requireNonNull(account);
 
-		if (account.getRoleId() == RoleId.ADMINISTRATOR && groupSession.getInstitutionId() == account.getInstitutionId())
+		if (canAdministerGroupSessions(groupSession.getInstitutionId(), account))
 			return true;
 
 		String accountEmailAddress = getNormalizer().normalizeEmailAddress(account.getEmailAddress()).orElse(null);
@@ -263,7 +264,7 @@ public class AuthorizationService {
 		requireNonNull(groupSession);
 		requireNonNull(account);
 
-		if (account.getRoleId() == RoleId.ADMINISTRATOR && groupSession.getInstitutionId() == account.getInstitutionId())
+		if (canAdministerGroupSessions(groupSession.getInstitutionId(), account))
 			return true;
 
 		return false;
@@ -275,7 +276,7 @@ public class AuthorizationService {
 		requireNonNull(groupSessionRequest);
 		requireNonNull(account);
 
-		if (account.getRoleId() == RoleId.ADMINISTRATOR && groupSessionRequest.getInstitutionId() == account.getInstitutionId())
+		if (canAdministerGroupSessions(groupSessionRequest.getInstitutionId(), account))
 			return true;
 
 		return false;
@@ -287,10 +288,19 @@ public class AuthorizationService {
 		requireNonNull(groupSessionRequest);
 		requireNonNull(account);
 
-		if (account.getRoleId() == RoleId.ADMINISTRATOR && groupSessionRequest.getInstitutionId() == account.getInstitutionId())
+		if (canAdministerGroupSessions(groupSessionRequest.getInstitutionId(), account))
 			return true;
 
 		return false;
+	}
+
+	@Nonnull
+	public boolean canAdministerGroupSessions(@Nonnull InstitutionId institutionId, @Nonnull Account account) {
+		requireNonNull(institutionId);
+		requireNonNull(account);
+		return account.getInstitutionId() == institutionId
+				&& account.getRoleId() == RoleId.ADMINISTRATOR
+				&& account.getAccountCapabilityTypeIds().contains(AccountCapabilityTypeId.GROUP_SESSION_ADMIN);
 	}
 
 	@Nonnull
@@ -823,6 +833,19 @@ public class AuthorizationService {
 			return true;
 
 		return false;
+	}
+
+	@Nonnull
+	public boolean canCreateFollowup(@Nonnull Account targetAccount, @Nonnull Provider provider, @Nonnull Account account) {
+		requireNonNull(targetAccount);
+		requireNonNull(provider);
+		requireNonNull(account);
+		if (account.getInstitutionId() != targetAccount.getInstitutionId()
+				|| account.getInstitutionId() != provider.getInstitutionId())
+			return false;
+
+		return account.getRoleId() == RoleId.ADMINISTRATOR || account.getRoleId() == RoleId.MHIC
+				|| canEditProviderCalendar(provider, account);
 	}
 
 	@Nonnull

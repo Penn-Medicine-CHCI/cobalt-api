@@ -35,6 +35,9 @@ import com.cobaltplatform.api.model.api.request.CreateStudyFileUploadRequest;
 import com.cobaltplatform.api.model.api.request.UpdateAccountStudyPreferences;
 import com.cobaltplatform.api.model.api.request.UpdateCheckInAction;
 import com.cobaltplatform.api.model.db.Account;
+import com.cobaltplatform.api.model.db.AccountCapabilityType.AccountCapabilityTypeId;
+import com.soklet.web.exception.AuthorizationException;
+import java.util.Objects;
 import com.cobaltplatform.api.model.db.AccountCheckIn;
 import com.cobaltplatform.api.model.db.AccountCheckInAction;
 import com.cobaltplatform.api.model.db.AccountCheckInActionFileUpload;
@@ -681,6 +684,11 @@ public class StudyService implements AutoCloseable {
 		Optional<AccountCheckIn> accountCheckIn = null;
 		if (accountCheckInAction.isPresent()) {
 			accountCheckIn = findAccountCheckInById(accountCheckInAction.get().getAccountCheckInId());
+			if (accountCheckIn.isPresent()
+					&& (!Objects.equals(accountCheckIn.get().getAccountId(), account.getAccountId())
+					|| accountCheckIn.get().getInstitutionId() != account.getInstitutionId()
+					|| (request.getStudyId() != null && !Objects.equals(request.getStudyId(), accountCheckIn.get().getStudyID()))))
+				throw new AuthorizationException();
 			if (!accountCheckIn.isPresent()) {
 				validationException.add(new FieldError("accountCheckIn", getStrings().get("Account check-in not found.")));
 			} else if (accountCheckIn.get().getCheckInStatusId().equals(CheckInStatusId.COMPLETE) || accountCheckInAction.get().getCheckInActionStatusId() == CheckInActionStatusId.COMPLETE) {
@@ -705,7 +713,6 @@ public class StudyService implements AutoCloseable {
 		if (validationException.hasErrors())
 			throw validationException;
 
-		//TODO: validate account owns the check-in and validate status changes, should not be able to go from COMPLETE -> INCOMPLETE
 		getDatabase().execute("""
 				UPDATE account_check_in_action 
 				SET check_in_action_status_id = ?
@@ -1040,12 +1047,26 @@ public class StudyService implements AutoCloseable {
 	}
 
 	@Nonnull
-	public void updateAccountStudyPreferences(@Nonnull UpdateAccountStudyPreferences request) {
+	public void updateAccountStudyPreferences(@Nonnull Account performingAccount, @Nonnull UpdateAccountStudyPreferences request) {
+		requireNonNull(performingAccount);
+		requireNonNull(request);
+		if (request.getInstitutionId() != performingAccount.getInstitutionId())
+			throw new AuthorizationException();
 		ValidationException validationException = new ValidationException();
 
 		getLogger().debug(format("looking for %s, %s, %s", request.getUsername(), AccountSourceId.USERNAME, request.getInstitutionId()));
 		Optional<Account> account = getAccountService()
 				.findAccountByUsernameAndAccountSourceId(request.getUsername(), AccountSourceId.USERNAME, request.getInstitutionId());
+		Study study = findStudyById(request.getStudyId()).orElseThrow(AuthorizationException::new);
+		if (study.getInstitutionId() != performingAccount.getInstitutionId())
+			throw new AuthorizationException();
+
+		if (account.isPresent()) {
+			boolean ownsAccount = Objects.equals(account.get().getAccountId(), performingAccount.getAccountId());
+			boolean studyAdministrator = performingAccount.getAccountCapabilityTypeIds().contains(AccountCapabilityTypeId.STUDY_ADMIN);
+			if (account.get().getInstitutionId() != performingAccount.getInstitutionId() || (!ownsAccount && !studyAdministrator))
+				throw new AuthorizationException();
+		}
 
 		if (!account.isPresent())
 			validationException.add(new FieldError("username", getStrings().get("Could not find username.")));

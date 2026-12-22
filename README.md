@@ -62,6 +62,9 @@ Most database-backed service and resource tests are not assigned JUnit
 categories, so the complete suite is the authoritative verification command.
 Use Maven's `-Dtest=ClassName` option for a focused local run.
 
+For authorization regression commands and the hardened API access rules, see
+[Authorization hardening](docs/authorization-hardening.md).
+
 ## Development
 
 If you're using [IntelliJ IDEA](https://www.jetbrains.com/idea/), please import the [Formatting Scheme File](misc/intellij-codestyle.xml) in `Editor → Code Style → Java` to keep your code formatted consistently so diffs are easy to read.

@@ -19,6 +19,8 @@
 
 package com.cobaltplatform.api.model.api.request;
 
+import com.cobaltplatform.api.model.db.Institution.InstitutionId;
+
 import javax.annotation.Nullable;
 import javax.annotation.concurrent.NotThreadSafe;
 import java.util.List;
@@ -29,6 +31,18 @@ import java.util.UUID;
  */
 @NotThreadSafe
 public class UpdatePageRowDisplayOrderRequest {
+	@Nullable
+	private InstitutionId institutionId;
+
+	@Nullable
+	public InstitutionId getInstitutionId() {
+		return institutionId;
+	}
+
+	public void setInstitutionId(@Nullable InstitutionId institutionId) {
+		this.institutionId = institutionId;
+	}
+
 	@Nullable
 	private UUID pageSectionId;
 	@Nullable

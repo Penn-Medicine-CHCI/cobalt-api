@@ -2337,7 +2337,7 @@ public class ScreeningService {
 				updateCheckInActionRequest.setAccountCheckInActionId(screeningSession.getAccountCheckInActionId());
 				updateCheckInActionRequest.setCheckInActionStatusId(CheckInActionStatusId.COMPLETE);
 
-				getStudyService().updateAccountCheckInAction(createdByAccount, updateCheckInActionRequest);
+				getStudyService().updateAccountCheckInAction(requireNonNull(targetAccount), updateCheckInActionRequest);
 			}
 		}
 

@@ -1077,15 +1077,25 @@ public class PageService {
 	public void updatePageSectionDisplayOrder(@Nonnull UpdatePageSectionDisplayOrderRequest request) {
 		requireNonNull(request);
 
+		if (request.getPageId() == null || request.getInstitutionId() == null || request.getPageSectionIds() == null
+				|| !hasAccessToPage(request.getPageId(), request.getInstitutionId()))
+			throw new com.soklet.web.exception.AuthorizationException();
+
+		Set<UUID> allowedIds = findPageSectionsByPageId(request.getPageId(), request.getInstitutionId()).stream()
+				.map(PageSection::getPageSectionId).collect(Collectors.toSet());
+
+		if (new HashSet<>(request.getPageSectionIds()).size() != request.getPageSectionIds().size()
+				|| !allowedIds.containsAll(request.getPageSectionIds()))
+			throw new com.soklet.web.exception.AuthorizationException();
+
 		int displayOrder = 0;
-		// TODO: validate owner has permission to the list of page sections
 
 		for (UUID pageSectionId : request.getPageSectionIds()) {
 			getDatabase().execute("""
 					UPDATE page_section
 					SET display_order = ?
-					WHERE page_section_id = ?
-					""", displayOrder, pageSectionId);
+					WHERE page_section_id = ? AND page_id = ?
+					""", displayOrder, pageSectionId, request.getPageId());
 			displayOrder++;
 		}
 	}
@@ -1094,15 +1104,25 @@ public class PageService {
 	public void updatePageRowDisplayOrder(@Nonnull UpdatePageRowDisplayOrderRequest request) {
 		requireNonNull(request);
 
+		if (request.getPageSectionId() == null || request.getInstitutionId() == null || request.getPageRowIds() == null
+				|| findPageSectionById(request.getPageSectionId(), request.getInstitutionId()).isEmpty())
+			throw new com.soklet.web.exception.AuthorizationException();
+
+		Set<UUID> allowedIds = findPageRowsBySectionId(request.getPageSectionId(), request.getInstitutionId()).stream()
+				.map(PageRow::getPageRowId).collect(Collectors.toSet());
+
+		if (new HashSet<>(request.getPageRowIds()).size() != request.getPageRowIds().size()
+				|| !allowedIds.containsAll(request.getPageRowIds()))
+			throw new com.soklet.web.exception.AuthorizationException();
+
 		int displayOrder = 0;
-		// TODO: validate owner has permission to the list of page rows
 
 		for (UUID pageRowId : request.getPageRowIds()) {
 			getDatabase().execute("""
 					UPDATE page_row
 					SET display_order = ?
-					WHERE page_row_id = ?
-					""", displayOrder, pageRowId);
+					WHERE page_row_id = ? AND page_section_id = ?
+					""", displayOrder, pageRowId, request.getPageSectionId());
 			displayOrder++;
 		}
 	}
