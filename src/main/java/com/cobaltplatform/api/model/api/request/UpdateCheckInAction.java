@@ -22,6 +22,7 @@ package com.cobaltplatform.api.model.api.request;
 import com.cobaltplatform.api.model.db.CheckInActionStatus.CheckInActionStatusId;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import javax.annotation.concurrent.NotThreadSafe;
 import java.util.UUID;
 
@@ -30,6 +31,17 @@ import java.util.UUID;
  */
 @NotThreadSafe
 public class UpdateCheckInAction {
+	@Nullable
+	private UUID studyId;
+
+	@Nullable
+	public UUID getStudyId() {
+		return studyId;
+	}
+
+	public void setStudyId(@Nullable UUID studyId) {
+		this.studyId = studyId;
+	}
 
 	@Nonnull
 	private UUID accountCheckInActionId;

@@ -23,6 +23,8 @@ import com.cobaltplatform.api.Configuration;
 import com.cobaltplatform.api.model.api.request.CreateFollowupRequest;
 import com.cobaltplatform.api.model.api.request.FindFollowupsRequest;
 import com.cobaltplatform.api.model.db.Followup;
+import com.cobaltplatform.api.model.db.Account;
+import com.soklet.web.exception.AuthorizationException;
 import com.cobaltplatform.api.model.db.Provider;
 import com.cobaltplatform.api.util.ValidationException;
 import com.cobaltplatform.api.util.ValidationException.FieldError;
@@ -57,6 +59,8 @@ import static org.apache.commons.lang3.StringUtils.trimToNull;
 @ThreadSafe
 public class FollowupService {
 	@Nonnull
+	private final javax.inject.Provider<AuthorizationService> authorizationServiceProvider;
+	@Nonnull
 	private final javax.inject.Provider<AccountService> accountServiceProvider;
 	@Nonnull
 	private final javax.inject.Provider<ProviderService> providerServiceProvider;
@@ -74,7 +78,10 @@ public class FollowupService {
 												 @Nonnull javax.inject.Provider<ProviderService> providerServiceProvider,
 												 @Nonnull DatabaseProvider databaseProvider,
 												 @Nonnull Configuration configuration,
-												 @Nonnull Strings strings) {
+												 @Nonnull Strings strings,
+												 @Nonnull javax.inject.Provider<AuthorizationService> authorizationServiceProvider) {
+		requireNonNull(authorizationServiceProvider);
+		this.authorizationServiceProvider = authorizationServiceProvider;
 		requireNonNull(accountServiceProvider);
 		requireNonNull(providerServiceProvider);
 		requireNonNull(databaseProvider);
@@ -99,17 +106,24 @@ public class FollowupService {
 	}
 
 	@Nonnull
-	public UUID createFollowup(@Nonnull CreateFollowupRequest request) {
+	public UUID createFollowup(@Nonnull CreateFollowupRequest request, @Nonnull Account account) {
 		requireNonNull(request);
+		requireNonNull(account);
 
 		UUID providerId = request.getProviderId();
 		UUID accountId = request.getAccountId();
-		UUID createdByAccountId = request.getCreatedByAccountId();
+		UUID createdByAccountId = account.getAccountId();
 		LocalDate followupDate = request.getFollowupDate();
 		UUID appointmentReasonId = request.getAppointmentReasonId();
 		String comment = trimToNull(request.getComment());
 
 		ValidationException validationException = new ValidationException();
+		Account targetAccount = getAccountService().findAccountById(accountId).orElse(null);
+		Provider targetProvider = getProviderService().findProviderById(providerId).orElse(null);
+
+		if (targetAccount == null || targetProvider == null
+				|| !authorizationServiceProvider.get().canCreateFollowup(targetAccount, targetProvider, account))
+			throw new AuthorizationException();
 
 		if (providerId == null) {
 			validationException.add(new FieldError("providerId", getStrings().get("Provider ID is required.")));

@@ -194,7 +194,7 @@ public class FollowupResource {
 		CreateFollowupRequest request = getRequestBodyParser().parse(requestBody, CreateFollowupRequest.class);
 		request.setCreatedByAccountId(account.getAccountId());
 
-		UUID followupId = getFollowupService().createFollowup(request);
+		UUID followupId = getFollowupService().createFollowup(request, account);
 		Followup followup = getFollowupService().findFollowupById(followupId).get();
 
 		return new ApiResponse(new HashMap<String, Object>() {{

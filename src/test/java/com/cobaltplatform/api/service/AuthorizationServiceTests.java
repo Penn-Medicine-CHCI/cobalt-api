@@ -33,6 +33,20 @@ import static org.junit.Assert.assertTrue;
 
 public class AuthorizationServiceTests {
 	@Test
+	public void contentAndGroupAdministrationFlagsRequireAdministratorRoleAndCapabilities() {
+		AuthorizationService service = authorizationService();
+		for (RoleId role : new RoleId[]{RoleId.PATIENT, RoleId.PROVIDER, RoleId.MHIC, RoleId.ADMINISTRATOR}) {
+			Account account = account(role, "[\"CONTENT_ADMIN\",\"GROUP_SESSION_ADMIN\"]");
+			AccountCapabilityFlags flags = service.determineAccountCapabilityFlagsForAccount(account);
+			org.junit.Assert.assertEquals(role == RoleId.ADMINISTRATOR, flags.isCanAdministerContent());
+			org.junit.Assert.assertEquals(role == RoleId.ADMINISTRATOR, flags.isCanAdministerGroupSessions());
+		}
+		AccountCapabilityFlags flags = service.determineAccountCapabilityFlagsForAccount(account(RoleId.ADMINISTRATOR, "[]"));
+		assertFalse(flags.isCanAdministerContent());
+		assertFalse(flags.isCanAdministerGroupSessions());
+	}
+
+	@Test
 	public void careNavigatorFlagSupportsAdministratorAndProviderAccountsWithNavigatorCapability() {
 		AuthorizationService authorizationService = authorizationService();
 		Account administratorNavigator = account(RoleId.ADMINISTRATOR, "[\"NAVIGATOR\"]");

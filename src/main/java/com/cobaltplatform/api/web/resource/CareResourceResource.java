@@ -351,7 +351,7 @@ public class CareResourceResource {
 		if (!getAuthorizationService().canManageCareResources(institutionId, account))
 			throw new AuthorizationException();
 
-		getCareResourceService().deleteCareResource(careResourceId);
+		getCareResourceService().deleteCareResource(careResourceId, account);
 
 		return new ApiResponse();
 	}
@@ -368,7 +368,7 @@ public class CareResourceResource {
 		if (!getAuthorizationService().canManageCareResources(institutionId, account))
 			throw new AuthorizationException();
 
-		getCareResourceService().deleteCareResourceLocation(careResourceLocationId);
+		getCareResourceService().deleteCareResourceLocation(careResourceLocationId, account);
 
 		return new ApiResponse();
 	}
@@ -440,7 +440,7 @@ public class CareResourceResource {
 
 		UpdateCareResourceLocationNoteRequest request = getRequestBodyParser().parse(requestBody, UpdateCareResourceLocationNoteRequest.class);
 
-		UUID careResourceLocationId = getCareResourceService().updateCareResourceLocationNote(request);
+		UUID careResourceLocationId = getCareResourceService().updateCareResourceLocationNote(request, getCurrentContext().getAccount().get());
 
 		CareResourceLocation careResourceLocation = getCareResourceService().findCareResourceLocationById(careResourceLocationId,
 				getCurrentContext().getAccount().get().getInstitutionId()).orElse(null);
@@ -488,7 +488,7 @@ public class CareResourceResource {
 
 		CreateCareResourceLocationForResourcePacket request = getRequestBodyParser().parse(requestBody, CreateCareResourceLocationForResourcePacket.class);
 		request.setCreatedByAccountId(getCurrentContext().getAccount().get().getAccountId());
-		UUID resourcePacketCareResourceLocationId = careResourceService.createCareResourceLocationForResourcePacket(request);
+		UUID resourcePacketCareResourceLocationId = careResourceService.createCareResourceLocationForResourcePacket(request, getCurrentContext().getAccount().get());
 
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("resourcePacketCareResourceLocationId", resourcePacketCareResourceLocationId);
@@ -501,7 +501,7 @@ public class CareResourceResource {
 	public ApiResponse deleteResourcePacketLocation(@Nonnull @PathParameter UUID resourcePacketCareResourceLocationId) {
 		requireNonNull(resourcePacketCareResourceLocationId);
 
-		getCareResourceService().deleteCareResourceLocationFromResourcePacket(resourcePacketCareResourceLocationId);
+		getCareResourceService().deleteCareResourceLocationFromResourcePacket(resourcePacketCareResourceLocationId, getCurrentContext().getAccount().get());
 
 		return new ApiResponse();
 	}
@@ -515,7 +515,7 @@ public class CareResourceResource {
 
 		UpdateCareResourceLocationForResourcePacket request = getRequestBodyParser().parse(requestBody, UpdateCareResourceLocationForResourcePacket.class);
 
-		getCareResourceService().updateCareResourceLocationFromResourcePacket(resourcePacketCareResourceLocationId, request);
+		getCareResourceService().updateCareResourceLocationFromResourcePacket(resourcePacketCareResourceLocationId, request, getCurrentContext().getAccount().get());
 
 		return new ApiResponse();
 	}

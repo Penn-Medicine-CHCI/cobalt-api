@@ -41,6 +41,7 @@ import com.cobaltplatform.api.service.AuthorizationService;
 import com.cobaltplatform.api.service.CommunityService;
 import com.cobaltplatform.api.service.IpGeolocationService;
 import com.cobaltplatform.api.service.InstitutionService;
+import com.cobaltplatform.api.service.ProviderService;
 import com.cobaltplatform.api.service.SystemService;
 import com.cobaltplatform.api.service.Way2HealthService;
 import com.cobaltplatform.api.util.Authenticator;
@@ -56,6 +57,7 @@ import com.soklet.web.annotation.QueryParameter;
 import com.soklet.web.annotation.RequestBody;
 import com.soklet.web.annotation.Resource;
 import com.soklet.web.exception.AuthorizationException;
+import com.soklet.web.exception.AuthenticationException;
 import com.soklet.web.exception.NotFoundException;
 import com.soklet.web.response.ApiResponse;
 import com.soklet.web.response.BinaryResponse;
@@ -91,6 +93,8 @@ import static java.util.Objects.requireNonNull;
 @Singleton
 @ThreadSafe
 public class SystemResource {
+	@Nonnull
+	private final Provider<ProviderService> providerServiceProvider;
 	@Nonnull
 	private final SystemService systemService;
 	@Nonnull
@@ -146,7 +150,10 @@ public class SystemResource {
 												@Nonnull InstitutionService institutionService,
 												@Nonnull Provider<CurrentContext> currentContextProvider,
 												@Nonnull Formatter formatter,
-												@Nonnull Strings strings) {
+												@Nonnull Strings strings,
+												@Nonnull Provider<ProviderService> providerServiceProvider) {
+		requireNonNull(providerServiceProvider);
+		this.providerServiceProvider = providerServiceProvider;
 		requireNonNull(systemService);
 		requireNonNull(communityService);
 		requireNonNull(ipGeolocationService);
@@ -233,7 +240,9 @@ public class SystemResource {
 
 	@Nonnull
 	@GET("/system/local-cache")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse localCache() {
+		requireAdministrator();
 		List<String> cacheKeys = new ArrayList<>(getLocalCache().getKeys());
 		Collections.sort(cacheKeys);
 
@@ -244,7 +253,9 @@ public class SystemResource {
 
 	@Nonnull
 	@GET("/system/distributed-cache")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse distributedCache() {
+		requireAdministrator();
 		if (!getConfiguration().getShouldEnableCacheDebugging())
 			throw new UnsupportedOperationException("Cache debugging is disabled in this environment");
 
@@ -258,21 +269,27 @@ public class SystemResource {
 
 	@Nonnull
 	@PUT("/system/local-cache/invalidate")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse invalidateLocalCache() {
+		requireAdministrator();
 		getLocalCache().invalidateAll();
 		return new ApiResponse(204);
 	}
 
 	@Nonnull
 	@PUT("/system/distributed-cache/invalidate")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse invalidateDistributedCache() {
+		requireAdministrator();
 		getDistributedCache().invalidateAll();
 		return new ApiResponse(204);
 	}
 
 	@Nonnull
 	@GET("/system/acuity-scheduling-cache/availability-classes")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse acuitySchedulingCacheAvailabilityClasses() {
+		requireAdministrator();
 		SortedSet<String> cacheKeys = new TreeSet<>(getAcuitySchedulingCache().getAvailabilityClassesCacheKeys());
 
 		return new ApiResponse(new HashMap<String, Object>() {{
@@ -282,14 +299,18 @@ public class SystemResource {
 
 	@Nonnull
 	@PUT("/system/acuity-scheduling-cache/availability-classes/invalidate")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse invalidateAcuitySchedulingCacheAvailabilityClasses() {
+		requireAdministrator();
 		getAcuitySchedulingCache().invalidateAvailabilityClassesCache();
 		return new ApiResponse(204);
 	}
 
 	@Nonnull
 	@GET("/system/acuity-scheduling-cache/availability-times")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse acuitySchedulingCacheAvailabilityTimes() {
+		requireAdministrator();
 		SortedSet<String> cacheKeys = new TreeSet<>(getAcuitySchedulingCache().getAvailabilityTimesCacheKeys());
 
 		return new ApiResponse(new HashMap<String, Object>() {{
@@ -299,14 +320,18 @@ public class SystemResource {
 
 	@Nonnull
 	@PUT("/system/acuity-scheduling-cache/availability-times/invalidate")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse invalidateAcuitySchedulingCacheAvailabilityTimes() {
+		requireAdministrator();
 		getAcuitySchedulingCache().invalidateAvailabilityTimesCache();
 		return new ApiResponse(204);
 	}
 
 	@Nonnull
 	@GET("/system/acuity-scheduling/call-frequency-histogram")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse acuityCallFrequencyHistogram() {
+		requireAdministrator();
 		SortedMap<String, Long> callFrequencyHistogram = getAcuitySchedulingClient().getCallFrequencyHistogram();
 
 		return new ApiResponse(new HashMap<String, Object>() {{
@@ -315,16 +340,20 @@ public class SystemResource {
 	}
 
 	@Nonnull
-	@GET("/system/epic/sync-provider")
+	@POST("/system/epic/sync-provider")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse epicSyncProvider(@Nonnull @QueryParameter UUID providerId,
 																			@Nonnull @QueryParameter LocalDate date) {
+		requireProviderAdministration(providerId);
 		getEpicSyncManager().syncProviderAvailability(providerId, date, true);
 		return new ApiResponse();
 	}
 
 	@Nonnull
 	@POST("/system/test-exception")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse testException() {
+		requireLocalMaintenance();
 		throw new RuntimeException("This is a manually-triggered exception");
 	}
 
@@ -352,14 +381,13 @@ public class SystemResource {
 		requireNonNull(startingAtDate);
 		requireNonNull(providerId);
 
-		if (getCurrentContext().getAccount().get().getRoleId() != RoleId.ADMINISTRATOR)
-			throw new AuthorizationException();
+		Account account = requireAdministrator();
 
 		// This is slow, do it on a background thread
 		new Thread() {
 			@Override
 			public void run() {
-				getSystemService().syncPastProviderAvailability(InstitutionId.COBALT, startingAtDate.orElse(null));
+				getSystemService().syncPastProviderAvailability(account.getInstitutionId(), startingAtDate.orElse(null));
 			}
 		}.start();
 
@@ -379,8 +407,7 @@ public class SystemResource {
 		requireNonNull(startingAtDate);
 		requireNonNull(endingAtDate);
 
-		if (getCurrentContext().getAccount().get().getRoleId() != RoleId.ADMINISTRATOR)
-			throw new AuthorizationException();
+		requireProviderAdministration(providerId);
 
 		// This is slow, do it on a background thread
 		new Thread() {
@@ -400,7 +427,9 @@ public class SystemResource {
 	 */
 	@Nonnull
 	@POST("/system/reset-way2health-incidents")
+	@AuthenticationRequired(RoleId.ADMINISTRATOR)
 	public ApiResponse resetWay2HealthIncidents() {
+		requireLocalMaintenance();
 		getWay2HealthService().resetIncidents();
 		return new ApiResponse();
 	}
@@ -561,6 +590,33 @@ public class SystemResource {
 	@Nonnull
 	protected RequestBodyParser getRequestBodyParser() {
 		return this.requestBodyParser;
+	}
+
+	@Nonnull
+	protected Account requireAdministrator() {
+		Account account = getCurrentContext().getAccount().orElseThrow(AuthenticationException::new);
+
+		if (account.getRoleId() != RoleId.ADMINISTRATOR
+				|| account.getInstitutionId() != getCurrentContext().getInstitutionId())
+			throw new AuthorizationException();
+
+		return account;
+	}
+
+	protected void requireProviderAdministration(@Nonnull UUID providerId) {
+		Account account = requireAdministrator();
+		com.cobaltplatform.api.model.db.Provider provider = providerServiceProvider.get().findProviderById(providerId)
+				.orElseThrow(NotFoundException::new);
+
+		if (provider.getInstitutionId() != account.getInstitutionId())
+			throw new AuthorizationException();
+	}
+
+	protected void requireLocalMaintenance() {
+		requireAdministrator();
+
+		if (!Boolean.TRUE.equals(getConfiguration().isLocal()))
+			throw new NotFoundException();
 	}
 
 	@Nonnull

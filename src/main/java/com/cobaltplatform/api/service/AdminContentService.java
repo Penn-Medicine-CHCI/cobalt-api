@@ -24,6 +24,9 @@ import com.cobaltplatform.api.model.api.request.CreateContentRequest;
 import com.cobaltplatform.api.model.api.request.CreateFileUploadRequest;
 import com.cobaltplatform.api.model.api.request.UpdateContentRequest;
 import com.cobaltplatform.api.model.db.Account;
+import com.cobaltplatform.api.model.db.AccountCapabilityType.AccountCapabilityTypeId;
+import com.soklet.web.exception.AuthorizationException;
+import com.soklet.web.exception.NotFoundException;
 import com.cobaltplatform.api.model.db.Content;
 import com.cobaltplatform.api.model.db.ContentAudienceType.ContentAudienceTypeId;
 import com.cobaltplatform.api.model.db.ContentStatus;
@@ -276,6 +279,7 @@ public class AdminContentService {
 	@Nonnull
 	public AdminContent createContent(@Nonnull Account account,
 																		@Nonnull CreateContentRequest command) {
+		requireContentAdministration(account);
 		requireNonNull(account);
 		requireNonNull(command);
 
@@ -401,6 +405,7 @@ public class AdminContentService {
 
 	@Nonnull
 	public AdminContent updateContent(@Nonnull Account account, @Nonnull UpdateContentRequest command) {
+		requireContentAdministration(account);
 		requireNonNull(account);
 		requireNonNull(command);
 
@@ -424,7 +429,7 @@ public class AdminContentService {
 				.collect(Collectors.toSet());
 
 		ValidationException validationException = new ValidationException();
-		AdminContent existingContent = findAdminContentByIdForInstitution(account.getInstitutionId(), command.getContentId()).orElseThrow();
+		AdminContent existingContent = findAdminContentByIdForInstitution(account.getInstitutionId(), command.getContentId()).orElseThrow(NotFoundException::new);
 
 		if (!hasAdminAccessToContent(account, existingContent)) {
 			validationException.add(new FieldError("contentId", getStrings().get("You do not have permission to update this content")));
@@ -555,6 +560,7 @@ public class AdminContentService {
 	@Nonnull
 	public void addContentToInstitution(@Nonnull UUID contentId,
 																			@Nonnull Account account) {
+		requireContentAdministration(account);
 		requireNonNull(contentId);
 		requireNonNull(account);
 
@@ -589,6 +595,7 @@ public class AdminContentService {
 	@Nonnull
 	public void removeContentFromInstitution(@Nonnull UUID contentId,
 																					 @Nonnull Account account) {
+		requireContentAdministration(account);
 		requireNonNull(contentId);
 		requireNonNull(account);
 
@@ -611,6 +618,7 @@ public class AdminContentService {
 	@Nonnull
 	public void forceExpireContent(@Nonnull UUID contentId,
 																 @Nonnull Account account) {
+		requireContentAdministration(account);
 		requireNonNull(contentId);
 		requireNonNull(account);
 
@@ -634,6 +642,7 @@ public class AdminContentService {
 	@Nonnull
 	public void publishContent(@Nonnull UUID contentId,
 														 @Nonnull Account account) {
+		requireContentAdministration(account);
 		requireNonNull(contentId);
 		requireNonNull(account);
 
@@ -666,10 +675,9 @@ public class AdminContentService {
 						" a.activity_action_id = 'VIEW' AND " +
 						" activity_type_id='CONTENT') AS views " +
 						"FROM v_admin_content vi " +
-						"WHERE vi.content_id = ? ",
-				//TODO: Revisit this
-				// "AND vi.institution_id = ? ",
-				AdminContent.class, contentId).orElse(null);
+						"WHERE vi.content_id = ? AND (vi.owner_institution_id = ? " +
+						"OR (vi.shared_flag = true AND vi.content_status_id IN ('LIVE', 'SCHEDULED'))) ",
+				AdminContent.class, contentId, institutionId).orElse(null);
 
 		if (adminContent != null) {
 			applyTagsToAdminContent(adminContent, institutionId);
@@ -691,18 +699,34 @@ public class AdminContentService {
 		adminContent.setTags(getTagService().findTagsByContentIdAndInstitutionId(adminContent.getContentId(), institutionId));
 	}
 
+	public void requireContentAdministration(@Nonnull Account account) {
+		if (!canAdministerContent(account))
+			throw new AuthorizationException();
+	}
+
+	@Nonnull
+	public boolean canAdministerContent(@Nonnull Account account) {
+		requireNonNull(account);
+		return account.getRoleId() == RoleId.ADMINISTRATOR
+				&& account.getAccountCapabilityTypeIds().contains(AccountCapabilityTypeId.CONTENT_ADMIN);
+	}
+
 	@Nonnull
 	public Boolean hasAdminAccessToContent(@Nonnull Account account,
 																				 @Nonnull AdminContent content) {
 		requireNonNull(account);
 		requireNonNull(content);
 
-		return account.getRoleId() == RoleId.ADMINISTRATOR && account.getInstitutionId() == content.getOwnerInstitutionId();
+		return canAdministerContent(account) && account.getInstitutionId() == content.getOwnerInstitutionId();
 	}
 
 	@Nonnull
-	public void deleteContentById(@Nonnull UUID contentId) {
+	public void deleteContentById(@Nonnull UUID contentId, @Nonnull Account account) {
+		requireContentAdministration(account);
 		requireNonNull(contentId);
+		AdminContent content = findAdminContentByIdForInstitution(account.getInstitutionId(), contentId).orElseThrow(NotFoundException::new);
+		if (!hasAdminAccessToContent(account, content))
+			throw new AuthorizationException();
 		getDatabase().execute("UPDATE content SET deleted_flag = true WHERE content_id = ? ", contentId);
 	}
 
@@ -734,9 +758,12 @@ public class AdminContentService {
 	}
 
 	@Nonnull
-	public FileUploadResult createContentFileUpload(@Nonnull CreateFileUploadRequest request,
+	public FileUploadResult createContentFileUpload(@Nonnull Account account, @Nonnull CreateFileUploadRequest request,
 																									@Nonnull String storagePrefixKey) {
 		requireNonNull(request);
+		requireContentAdministration(account);
+		if (!account.getAccountId().equals(request.getAccountId()))
+			throw new AuthorizationException();
 
 		ValidationException validationException = new ValidationException();
 

@@ -844,6 +844,7 @@ public class PageResource {
 
 		UpdatePageSectionDisplayOrderRequest request = getRequestBodyParser().parse(requestBody, UpdatePageSectionDisplayOrderRequest.class);
 		request.setInstitutionId(institutionId);
+		request.setPageId(pageId);
 
 		getPageService().updatePageSectionDisplayOrder(request);
 
@@ -869,6 +870,8 @@ public class PageResource {
 			throw new AuthorizationException();
 
 		UpdatePageRowDisplayOrderRequest request = getRequestBodyParser().parse(requestBody, UpdatePageRowDisplayOrderRequest.class);
+		request.setInstitutionId(institutionId);
+		request.setPageSectionId(pageId);
 
 		getPageService().updatePageRowDisplayOrder(request);
 

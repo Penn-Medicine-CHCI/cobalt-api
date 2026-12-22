@@ -272,6 +272,7 @@ public class StudyResource {
 		UpdateCheckInAction request = getRequestBodyParser().parse(requestBody, UpdateCheckInAction.class);
 
 		request.setAccountCheckInActionId(accountCheckInActionId);
+		request.setStudyId(studyId);
 		getStudyService().updateAccountCheckInAction(account, request);
 		getStudyService().rescheduleAccountCheckIn(account, studyId);
 		return new ApiResponse(new HashMap<String, Object>() {{
@@ -706,7 +707,7 @@ public class StudyResource {
 		request.setStudyId(studies.get(0).getStudyId());
 		request.setInstitutionId(currentAccount.getInstitutionId());
 
-		getStudyService().updateAccountStudyPreferences(request);
+		getStudyService().updateAccountStudyPreferences(currentAccount, request);
 		return new ApiResponse(new HashMap<String, Object>() {{
 			put("accountStudy", getStudyService().findAccountStudyByUsernameAndStudyId(request.getUsername(), request.getStudyId()));
 		}});

@@ -50,6 +50,8 @@ import com.soklet.web.annotation.RequestBody;
 import com.soklet.web.annotation.RequestCookie;
 import com.soklet.web.annotation.Resource;
 import com.soklet.web.exception.BadRequestException;
+import com.soklet.web.exception.AuthorizationException;
+import com.soklet.web.exception.NotFoundException;
 import com.soklet.web.response.ApiResponse;
 import com.soklet.web.response.BinaryResponse;
 import com.soklet.web.response.CustomResponse;
@@ -154,9 +156,7 @@ public class SamlResource {
 		requireNonNull(httpServletRequest);
 		requireNonNull(httpServletResponse);
 
-		// Normal SAML
-		if (getConfiguration().getShouldUseRealAuthentication())
-			throw new IllegalStateException();
+		requireLocalTestAuthentication();
 
 		if (institutionId.isPresent()) {
 			getLogger().debug("Found institution ID {} for example SAML login flow, setting cookie...", institutionId.get().name());
@@ -182,6 +182,7 @@ public class SamlResource {
 		html = html.replace("{{samlAssertionPath}}", "/saml/assertion");
 
 		String accountSelectOptions = getAccountService().findTestSsoAccounts(InstitutionId.COBALT).stream()
+				.filter(this::isLocalTestAccount)
 				.map(account -> format("<option value='%s'>%s</option>", account.getAccountId(), account.getEmailAddress()))
 				.collect(Collectors.joining("\n"));
 
@@ -213,9 +214,7 @@ public class SamlResource {
 		// Default if not specified...
 		String redirectBaseUrl = providedRedirectBaseUrl.orElse(null);
 
-		// Normal SAML flow
-		if (getConfiguration().getShouldUseRealAuthentication())
-			throw new UnsupportedOperationException();
+		requireLocalTestAuthentication();
 
 		// Fake handling for testing
 		String accountIdFromPost = trimToNull(httpServletRequest.getParameter("accountId"));
@@ -226,6 +225,11 @@ public class SamlResource {
 		InstitutionId institutionId = InstitutionId.COBALT;
 		Set<InstitutionId> legalInstitutionIds = Set.of(InstitutionId.COBALT);
 		UUID accountId = UUID.fromString(accountIdFromPost);
+		Account account = getAccountService().findAccountById(accountId).orElseThrow(AuthorizationException::new);
+
+		if (!isLocalTestAccount(account))
+			throw new AuthorizationException();
+
 		String forceDestinationUrl = null;
 
 		if (ssoInstitutionIdCookie.isPresent()) {
@@ -323,7 +327,6 @@ public class SamlResource {
 			}
 		}
 
-		Account account = getAccountService().findAccountById(accountId).get();
 		String accessToken = getAuthenticator().generateAccessToken(accountId, account.getRoleId());
 
 		String destinationUrl;
@@ -346,6 +349,18 @@ public class SamlResource {
 		}
 
 		return new RedirectResponse(destinationUrl, RedirectResponse.Type.TEMPORARY);
+	}
+
+	protected void requireLocalTestAuthentication() {
+		if (!Boolean.TRUE.equals(getConfiguration().isLocal())
+				|| !Boolean.FALSE.equals(getConfiguration().getShouldUseRealAuthentication()))
+			throw new NotFoundException();
+	}
+
+	protected boolean isLocalTestAccount(@Nonnull Account account) {
+		return Boolean.TRUE.equals(account.getTestAccount())
+				&& account.getInstitutionId() == InstitutionId.COBALT
+				&& account.getAccountSourceId() == AccountSourceId.COBALT_SSO;
 	}
 
 	@NotThreadSafe
