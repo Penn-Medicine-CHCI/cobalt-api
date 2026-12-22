@@ -34,6 +34,7 @@ import com.cobaltplatform.api.model.api.response.TagApiResponse.TagApiResponseFa
 import com.cobaltplatform.api.model.api.response.TagGroupApiResponse;
 import com.cobaltplatform.api.model.api.response.TagGroupApiResponse.TagGroupApiResponseFactory;
 import com.cobaltplatform.api.model.db.Account;
+import com.cobaltplatform.api.model.db.AccountCapabilityType.AccountCapabilityTypeId;
 import com.cobaltplatform.api.model.db.ContentStatus;
 import com.cobaltplatform.api.model.db.ContentType;
 import com.cobaltplatform.api.model.db.FileUploadType;
@@ -234,6 +235,11 @@ public class AdminResource {
 		requireNonNull(requestBody);
 
 		Account account = getCurrentContext().getAccount().get();
+
+		if (account.getRoleId() != RoleId.ADMINISTRATOR
+				|| !account.getAccountCapabilityTypeIds().contains(AccountCapabilityTypeId.CONTENT_ADMIN))
+			throw new AuthorizationException();
+
 		CreateContentRequest request = getRequestBodyParser().parse(requestBody, CreateContentRequest.class);
 
 		getSystemService().applyFootprintEventGroupToCurrentTransaction(FootprintEventGroupTypeId.CONTENT_CREATE);
